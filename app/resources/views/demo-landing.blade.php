@@ -60,7 +60,7 @@ section.s h2{font-size:21px;margin:0 0 12px;padding-left:10px;border-left:5px so
 ol.steps{padding-left:1.3em;margin:0} ol.steps li{margin:0 0 6px}
 .note{font-size:13.5px;color:var(--sub)}
 footer{border-top:1px solid var(--line);background:#fff;font-size:13px;color:var(--sub);padding:18px 0;margin-top:20px}
-@media (max-width:720px){.hero .wrap{grid-template-columns:1fr}.hero img.mascot{max-width:120px}.login{grid-template-columns:1fr}}
+@media (max-width:720px){header.top .by{display:none}header.top a.brand{white-space:nowrap}.hero .wrap{grid-template-columns:1fr}.hero img.mascot{max-width:120px}.login{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
