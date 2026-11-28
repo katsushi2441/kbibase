@@ -127,7 +127,7 @@ footer{border-top:1px solid var(--line);background:#fff;font-size:13px;color:var
     <ul>
       <li><a href="https://exbridge.jp/vibeblog/2026-11-28-bi-tool-ai-laravel-filament.html#ref=kbibase-demo">BIツールは要る？｜Metabaseの代わりに、AIが集計する BI を考えた</a></li>
       <li><a href="https://exbridge.jp/vibeblog/2026-11-28-appsheet-laravel-filament-mcp.html#ref=kbibase-demo">AppSheetの料金が気になる会社へ｜Laravel Filament と MCP の業務アプリ</a></li>
-      <li><a href="{{ $store }}">Kurage App Store（ソースコード一式の販売）</a></li>
+      <li><a href="{{ $store }}">Kurage BI Base の販売ページ（Kurage App Store・ソースコード一式）</a></li>
     </ul>
   </section>
 </main>
