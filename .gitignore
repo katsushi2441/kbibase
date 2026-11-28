@@ -3,3 +3,4 @@
 /app/.env
 /app/storage/*.key
 /app/database/*.sqlite
+/outputs/
