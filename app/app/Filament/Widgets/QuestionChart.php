@@ -3,11 +3,14 @@
 namespace App\Filament\Widgets;
 
 use App\Models\Question;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\ChartWidget;
 
 /** 棒グラフ・折れ線の集計。1列目を横軸、2列目から先の数の列を系列にする。 */
 class QuestionChart extends ChartWidget
 {
+    use InteractsWithPageFilters;
+
     public ?int $questionId = null;
 
     protected static bool $isDiscovered = false;
@@ -21,6 +24,11 @@ class QuestionChart extends ChartWidget
         return Question::find($this->questionId);
     }
 
+    private function result(): array
+    {
+        return $this->question()?->resultFor($this->pageFilters) ?? [];
+    }
+
     public function getHeading(): ?string
     {
         return $this->question()?->title;
@@ -29,7 +37,11 @@ class QuestionChart extends ChartWidget
     public function getDescription(): ?string
     {
         $q = $this->question();
-        return $q ? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点' : null;
+        if (! $q) {
+            return null;
+        }
+        $r = $this->result();
+        return ! empty($r['error']) ? '実行できませんでした：'.$r['error'] : ($r['period']['label'] ?? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点');
     }
 
     protected function getType(): string
@@ -39,7 +51,7 @@ class QuestionChart extends ChartWidget
 
     protected function getOptions(): array
     {
-        $two = count(($this->question()?->last_result['columns'] ?? [])) > 2;
+        $two = count($this->result()['columns'] ?? []) > 2;
         return ['scales' => array_filter([
             'y' => ['position' => 'left', 'beginAtZero' => true],
             'y1' => $two ? ['position' => 'right', 'beginAtZero' => true, 'grid' => ['drawOnChartArea' => false]] : null,
@@ -52,7 +64,7 @@ class QuestionChart extends ChartWidget
         if (! $q) {
             return ['datasets' => [], 'labels' => []];
         }
-        $r = $q->freshResult();
+        $r = $this->result();
         $cols = $r['columns'] ?? [];
         $rows = $r['rows'] ?? [];
         if (! $cols) {

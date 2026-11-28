@@ -47,6 +47,9 @@ class ReportMailer
         $h = '<div style="font-family:-apple-system,Segoe UI,Hiragino Sans,Meiryo,sans-serif;color:#111827;max-width:760px">';
         $h .= '<p style="margin:0 0 4px;color:#6b7280;font-size:12px">Kurage BI Base ・ 定期のメール（'.e($q->scheduleText()).'）</p>';
         $h .= '<h2 style="margin:0 0 6px;font-size:19px">'.e($q->title).'</h2>';
+        if (! empty($r['period']['label'])) {
+            $h .= '<p style="margin:0 0 8px;font-size:14px"><b>期間：'.e($r['period']['label']).'</b></p>';
+        }
         if ($q->description) {
             $h .= '<p style="margin:0 0 12px;color:#374151;font-size:14px">'.e($q->description).'</p>';
         }

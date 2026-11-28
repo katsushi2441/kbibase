@@ -4,11 +4,14 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Resources\Questions\Schemas\QuestionInfolist;
 use App\Models\Question;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\Widget;
 
 /** 表の集計。保存した集計の詳細と同じ表を出す（最初の200行）。 */
 class QuestionTable extends Widget
 {
+    use InteractsWithPageFilters;
+
     public ?int $questionId = null;
 
     protected static bool $isDiscovered = false;
@@ -20,9 +23,8 @@ class QuestionTable extends Widget
     protected function getViewData(): array
     {
         $q = Question::find($this->questionId);
-        if ($q) {
-            $q->freshResult();
-        }
-        return ['q' => $q, 'html' => $q ? QuestionInfolist::resultHtml($q) : ''];
+        $r = $q?->resultFor($this->pageFilters);
+        return ['q' => $q, 'html' => $q ? QuestionInfolist::resultHtml($q, $r) : '',
+            'sub' => $r['period']['label'] ?? ($q ? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点' : null)];
     }
 }

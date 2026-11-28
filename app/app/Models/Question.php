@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Services\ReadOnlyQuery;
+use App\Support\Period;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -14,7 +16,7 @@ class Question extends Model
 {
     protected $fillable = ['data_source_id', 'title', 'description', 'sql', 'metric_ids', 'chart', 'status',
         'created_by', 'verified_by', 'verified_at', 'last_result', 'last_run_at', 'on_dashboard', 'dashboard_sort',
-        'schedule', 'schedule_hour', 'schedule_weekday', 'schedule_day', 'recipients', 'last_sent_at'];
+        'schedule', 'schedule_hour', 'schedule_weekday', 'schedule_day', 'recipients', 'last_sent_at', 'default_period'];
 
     public const CHARTS = ['table' => '表', 'number' => '数字1つ', 'bar' => '棒グラフ', 'line' => '折れ線'];
 
@@ -40,11 +42,31 @@ class Question extends Model
         return Metric::whereIn('id', (array) $this->metric_ids)->get();
     }
 
-    /** 読むだけで実行し、結果を残す。 */
+    /** SQL に期間（{{from}}・{{to}}）があるか。 */
+    public function usesPeriod(): bool
+    {
+        return Period::uses((string) $this->sql);
+    }
+
+    /** いつもの期間。 */
+    public function defaultPeriod(): array
+    {
+        return Period::resolve($this->default_period);
+    }
+
+    /** 期間を入れて読むだけで実行する（残さない）。結果に期間を付ける。 */
+    public function runFor(?array $period = null, int $limit = 1000): array
+    {
+        $period ??= $this->defaultPeriod();
+        $r = (new ReadOnlyQuery($this->dataSource))->run(Period::apply((string) $this->sql, $period), $limit);
+        return $r + ['period' => $this->usesPeriod() ? $period : null];
+    }
+
+    /** いつもの期間で読むだけで実行し、結果を残す。 */
     public function runAndStore(int $limit = 1000): array
     {
-        $r = (new ReadOnlyQuery($this->dataSource))->run($this->sql, $limit);
-        $this->forceFill(['last_result' => $r, 'last_run_at' => now()])->save();
+        $r = $this->runFor(null, $limit);
+        $this->forceFill(['last_result' => $r, 'last_run_at' => now()])->saveQuietly();
         return $r;
     }
 
@@ -59,6 +81,32 @@ class Question extends Model
             }
         }
         return $this->last_result;
+    }
+
+    /**
+     * ダッシュボードで選んだ期間の結果。期間を使わない集計や、いつもの期間と同じなら freshResult()。
+     * ほかの期間は5分だけ覚えておく（絞り込みを切り替えるたびに数え直さない）。
+     */
+    public function resultFor(?array $filters): array
+    {
+        if (! $this->usesPeriod() || ! $filters || empty($filters['period'])) {
+            return $this->freshResult();
+        }
+        try {
+            $p = Period::resolve($filters['period'], $filters['from'] ?? null, $filters['to'] ?? null);
+        } catch (\Throwable $e) {
+            return ['columns' => [], 'rows' => [], 'error' => $e->getMessage()];
+        }
+        $def = $this->defaultPeriod();
+        if ($p['from'] === $def['from'] && $p['to'] === $def['to']) {
+            return $this->freshResult();
+        }
+        $key = 'q'.$this->id.':'.md5($this->sql).':'.$p['from'].':'.$p['to'];
+        try {
+            return Cache::remember($key, 300, fn () => $this->runFor($p) + ['ran_at' => now()->format('m-d H:i')]);
+        } catch (\Throwable $e) {
+            return ['columns' => [], 'rows' => [], 'error' => $e->getMessage()];
+        }
     }
 
     /** 送り先のメールアドレス（カンマ・改行・空白で区切ったもの）。 */
@@ -122,7 +170,7 @@ class Question extends Model
     protected static function booted(): void
     {
         static::saving(function (Question $q) {
-            ReadOnlyQuery::validate((string) $q->sql);
+            ReadOnlyQuery::validate(Period::apply((string) $q->sql, Period::resolve('this_month')));
             if ($q->isDirty('sql') && $q->exists && $q->status === 'verified') {
                 $q->status = 'pending';
                 $q->verified_by = null;

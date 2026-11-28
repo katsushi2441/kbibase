@@ -27,6 +27,10 @@ class QuestionInfolist
                     TextEntry::make('dataSource.name')->label('データ'),
                     TextEntry::make('metric_ids')->label('使った数字の定義')->columnSpanFull()
                         ->state(fn (Question $record) => new HtmlString($record->metrics()->map(fn ($m) => '<b>'.e($m->name).'</b>：'.e($m->definition))->implode('<br>') ?: '—')),
+                    TextEntry::make('default_period')->label('期間')
+                        ->state(fn (Question $record) => $record->usesPeriod()
+                            ? 'いつもは'.$record->defaultPeriod()['label'].'。ダッシュボードで選んだ期間に切り替わります'
+                            : '期間を使わない集計（SQL に {{from}}・{{to}} がありません）'),
                     TextEntry::make('schedule')->label('定期のメール')
                         ->state(fn (Question $record) => $record->schedule === 'none' ? '送らない'
                             : $record->scheduleText().' → '.implode(', ', $record->recipientList())
@@ -40,9 +44,12 @@ class QuestionInfolist
     }
 
     /** 最後に実行した結果を表にする（最初の200行まで）。 */
-    public static function resultHtml(Question $q): HtmlString
+    public static function resultHtml(Question $q, ?array $r = null): HtmlString
     {
-        $r = $q->last_result;
+        $r ??= $q->last_result;
+        if (! empty($r['error'])) {
+            return new HtmlString('<p style="color:#b91c1c">実行できませんでした：'.e($r['error']).'</p>');
+        }
         if (! $r) {
             return new HtmlString('<p style="color:#6b7280">まだ実行していません。右上の「実行する」を押してください。</p>');
         }
@@ -63,7 +70,8 @@ class QuestionInfolist
             $h .= '</tr>';
         }
         $h .= '</tbody></table></div><p style="color:#6b7280;font-size:12px;margin-top:6px">'.($r['row_count'] ?? 0).'行'.(! empty($r['truncated']) ? '（上限で打ち切り）' : '')
-            .'・'.($r['elapsed_ms'] ?? 0).'ミリ秒・'.e(optional($q->last_run_at)->format('Y-m-d H:i')).' に実行</p>';
+            .'・'.($r['elapsed_ms'] ?? 0).'ミリ秒・'.e($r['ran_at'] ?? optional($q->last_run_at)->format('Y-m-d H:i')).' に実行'
+            .(! empty($r['period']['label']) ? '・期間：'.e($r['period']['label']) : '').'</p>';
         return new HtmlString($h);
     }
 }

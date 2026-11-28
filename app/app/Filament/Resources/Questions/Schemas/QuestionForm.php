@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Questions\Schemas;
 
 use App\Models\Metric;
 use App\Models\Question;
+use App\Support\Period;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
@@ -31,6 +32,8 @@ class QuestionForm
                 TextEntry::make('sql_view')->label('SQL（読むだけ）')->columnSpanFull()
                     ->state(fn (?Question $record) => new HtmlString('<pre style="white-space:pre-wrap;font-size:12.5px;background:#111827;color:#d1fae5;border-radius:8px;padding:10px 12px;margin:0">'.e((string) $record?->sql).'</pre>'))
                     ->helperText('SQL を変えるときは、AI に「この集計の SQL を直して保存して」と頼みます（新しい集計として確認待ちで入ります）。'),
+                Select::make('default_period')->label('いつもの期間')->options(array_diff_key(Period::PRESETS, ['custom' => 1]))->default('this_month')
+                    ->helperText('SQL に {{from}}・{{to}} がある集計で、メールと最初の表示に使う期間。ダッシュボードでは選んだ期間に切り替わります。'),
                 Toggle::make('on_dashboard')->label('ダッシュボードに出す')->helperText('確認済みの集計だけが出ます。'),
                 TextInput::make('dashboard_sort')->label('ダッシュボードの並び順')->numeric()->default(100)->helperText('小さいほど上に出ます。'),
                 TextInput::make('created_by')->label('作った人')->default(fn () => auth()->user()?->name),
