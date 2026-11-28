@@ -68,11 +68,14 @@ class DemoSeed extends Command
         $areas = ['愛知', '愛知', '愛知', '岐阜', '三重', '静岡', '大阪', '東京'];
         $today = now('Asia/Tokyo')->startOfDay();
         $start = $today->copy()->subMonths(23)->startOfMonth();
-        $cust = [];
+        $cust = []; $used = [];
         $ins = $db->prepare('INSERT INTO customers VALUES (?,?,?,?,?,?,?)');
         for ($i = 1; $i <= 60; $i++) {
-            [$s, $ind] = $suf[mt_rand(0, count($suf) - 1)];
-            $name = '（架空）'.$pre[mt_rand(0, count($pre) - 1)].$s;
+            do {   // 同じ名前の取引先は作らない
+                [$s, $ind] = $suf[mt_rand(0, count($suf) - 1)];
+                $name = '（架空）'.$pre[mt_rand(0, count($pre) - 1)].$s;
+            } while (isset($used[$name]));
+            $used[$name] = true;
             $since = $start->copy()->addDays(mt_rand(0, 600));
             $ins->execute([$i, $name, $ind, $areas[mt_rand(0, count($areas) - 1)], '000-0000-'.sprintf('%04d', $i), "c{$i}@example.com", $since->format('Y-m-d H:i:s')]);
             $cust[$i] = ['since' => $since, 'w' => mt_rand(1, 10) ** 2];
