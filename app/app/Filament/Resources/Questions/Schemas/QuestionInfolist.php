@@ -27,6 +27,11 @@ class QuestionInfolist
                     TextEntry::make('dataSource.name')->label('データ'),
                     TextEntry::make('metric_ids')->label('使った数字の定義')->columnSpanFull()
                         ->state(fn (Question $record) => new HtmlString($record->metrics()->map(fn ($m) => '<b>'.e($m->name).'</b>：'.e($m->definition))->implode('<br>') ?: '—')),
+                    TextEntry::make('schedule')->label('定期のメール')
+                        ->state(fn (Question $record) => $record->schedule === 'none' ? '送らない'
+                            : $record->scheduleText().' → '.implode(', ', $record->recipientList())
+                              .($record->status !== 'verified' ? '（確認済みになるまで送りません）' : '')
+                              .($record->last_sent_at ? '・前回 '.$record->last_sent_at->format('Y-m-d H:i') : '')),
                     TextEntry::make('description')->label('何を見るための集計か')->placeholder('—')->columnSpanFull(),
                     TextEntry::make('sql')->label('SQL')->columnSpanFull()
                         ->state(fn (Question $record) => new HtmlString('<pre style="white-space:pre-wrap;font-size:12.5px;background:#111827;color:#d1fae5;border-radius:8px;padding:10px 12px">'.e($record->sql).'</pre>')),

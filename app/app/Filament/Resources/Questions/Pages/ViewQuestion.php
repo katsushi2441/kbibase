@@ -4,7 +4,9 @@ namespace App\Filament\Resources\Questions\Pages;
 
 use App\Filament\Resources\Questions\QuestionResource;
 use Filament\Actions\Action;
+use App\Services\ReportMailer;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 
@@ -35,6 +37,15 @@ class ViewQuestion extends ViewRecord
                 ->action(function () {
                     $this->record->forceFill(['status' => 'verified', 'verified_by' => auth()->user()?->name, 'verified_at' => now()])->saveQuietly();
                     Notification::make()->title('確認済みにしました')->success()->send();
+                }),
+            Action::make('testMail')->label('試しに送る')->icon('heroicon-o-envelope')->color('gray')
+                ->modalDescription('いまの結果を、この送り先だけに送ります。定期のメールの「送った印」は付きません。')
+                ->schema([TextInput::make('to')->label('送り先')->email()->required()->default(fn () => auth()->user()?->email)])
+                ->action(function (array $data) {
+                    $log = app(ReportMailer::class)->send($this->record, 'manual', [$data['to']]);
+                    $log->ok
+                        ? Notification::make()->title($data['to'].' に送りました')->success()->send()
+                        : Notification::make()->title('送れませんでした')->body($log->message)->danger()->send();
                 }),
             EditAction::make(),
         ];

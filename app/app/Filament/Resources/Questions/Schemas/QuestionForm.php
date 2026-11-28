@@ -8,6 +8,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 class QuestionForm
@@ -28,6 +30,22 @@ class QuestionForm
                 Toggle::make('on_dashboard')->label('ダッシュボードに出す')->helperText('確認済みの集計だけが出ます。'),
                 TextInput::make('dashboard_sort')->label('ダッシュボードの並び順')->numeric()->default(100)->helperText('小さいほど上に出ます。'),
                 TextInput::make('created_by')->label('作った人')->default(fn () => auth()->user()?->name),
+                Section::make('定期のメール')->columnSpanFull()->columns(4)
+                    ->description('決まった時刻に、この集計を実行し直して結果をメールで送ります。確認済みの集計だけが送られます。')
+                    ->schema([
+                        Select::make('schedule')->label('送る間隔')->options(Question::SCHEDULES)->default('none')->required()->live(),
+                        Select::make('schedule_weekday')->label('曜日')->options(Question::WEEKDAYS)->default(1)
+                            ->visible(fn (Get $get) => $get('schedule') === 'weekly'),
+                        Select::make('schedule_day')->label('日')->options(array_combine(range(1, 28), array_map(fn ($d) => $d.'日', range(1, 28))))->default(1)
+                            ->visible(fn (Get $get) => $get('schedule') === 'monthly'),
+                        Select::make('schedule_hour')->label('時刻（日本時間）')->options(array_map(fn ($h) => $h.'時', range(0, 23)))->default(8)
+                            ->visible(fn (Get $get) => $get('schedule') !== 'none'),
+                        Textarea::make('recipients')->label('送り先')->rows(2)->columnSpanFull()
+                            ->placeholder("tanaka@example.co.jp, suzuki@example.co.jp")
+                            ->helperText('カンマか改行で区切ります。')
+                            ->visible(fn (Get $get) => $get('schedule') !== 'none')
+                            ->required(fn (Get $get) => $get('schedule') !== 'none'),
+                    ]),
             ]);
     }
 }
