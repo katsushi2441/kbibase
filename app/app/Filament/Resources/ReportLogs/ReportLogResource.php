@@ -32,6 +32,11 @@ class ReportLogResource extends Resource
 
     public static function canDelete($record): bool { return false; }
 
+    public static function table(Table $table): Table
+    {
+        return ReportLogsTable::configure($table);
+    }
+
     public static function getRelations(): array
     {
         return [

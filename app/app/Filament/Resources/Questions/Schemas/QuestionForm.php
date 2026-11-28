@@ -8,9 +8,11 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Support\HtmlString;
 
 class QuestionForm
 {
@@ -24,9 +26,11 @@ class QuestionForm
                 Select::make('metric_ids')->label('使った数字の定義')->multiple()
                     ->options(fn () => Metric::orderBy('id')->pluck('name', 'id')->all())->columnSpanFull(),
                 Textarea::make('description')->label('何を見るための集計か')->rows(2)->columnSpanFull(),
-                Textarea::make('sql')->label('SQL（読むだけ）')->required()->rows(8)->columnSpanFull()
-                    ->extraInputAttributes(['style' => 'font-family:monospace;font-size:13px'])
-                    ->helperText('SELECT か WITH で始まる1文だけ。保存すると確認済みの印は外れ、確かめ直しになります。'),
+                // SQL は画面のフォームに載せない。heteml の WAF は、送る中身に SQL があると 403 で止めるため、
+                // SQL を含むフォームはどの欄を直しても保存できなくなる。SQL を作る・変えるのは AI（MCP・SSH 経由）の役目。
+                TextEntry::make('sql_view')->label('SQL（読むだけ）')->columnSpanFull()
+                    ->state(fn (?Question $record) => new HtmlString('<pre style="white-space:pre-wrap;font-size:12.5px;background:#111827;color:#d1fae5;border-radius:8px;padding:10px 12px;margin:0">'.e((string) $record?->sql).'</pre>'))
+                    ->helperText('SQL を変えるときは、AI に「この集計の SQL を直して保存して」と頼みます（新しい集計として確認待ちで入ります）。'),
                 Toggle::make('on_dashboard')->label('ダッシュボードに出す')->helperText('確認済みの集計だけが出ます。'),
                 TextInput::make('dashboard_sort')->label('ダッシュボードの並び順')->numeric()->default(100)->helperText('小さいほど上に出ます。'),
                 TextInput::make('created_by')->label('作った人')->default(fn () => auth()->user()?->name),
