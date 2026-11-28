@@ -69,7 +69,26 @@ AI が集計を作り、Laravel ＋ Filament が保存・表示・共有を受�
     ただし heteml の WAF は本文に SQL があると 403 で止めるので、SQL を送る道具（run_query・save_question）は使えない
     （中身を隠して WAF を通り抜ける作りはしない）
 
+### 定期のメール
+
+- 保存した集計の編集画面の「定期のメール」で、間隔（毎日・毎週◯曜・毎月◯日）・時刻（日本時間）・送り先を決める
+- 送るのは**確認済みの集計だけ**。送る直前に実行し直し、結果の表（最初の50行）・使った数字の定義・SQL・画面へのリンクを付けて送る
+- 送る時刻から6時間を過ぎた回は飛ばす（止まっていた仕組みが動き出したときに、古い回をまとめて送らない）
+- 詳細画面の「試しに送る」で、いまの結果を1か所だけに送れる（送った印は付かない）
+- 送れた・送れなかったは「メールの送信記録」（ReportLog・見るだけ）に残す
+- 送信: heteml の sendmail（`MAIL_MAILER=sendmail`・`MAIL_SENDMAIL_PATH="/usr/sbin/sendmail -t -i"`。heteml の sendmail は `-bs` に対応しておらず止まる）。差出人は info@exbridge.jp
+- 動かす仕組み: heteml には crontab が無いので、当社の kdeck のゴール `kbibase-send-reports`（毎時）が
+  `kurage_web/backend/kbibase_report_jobs.py` で SSH に入り `php artisan kbibase:send-reports` を動かす
+  - 手で試す: `php artisan kbibase:send-reports --dry-run`・`--question=ID --to=宛先`
+
+### 画面から SQL を送らない
+
+heteml の WAF は、送る中身に SQL があると 403 で止める。Filament の編集画面はフォームの中身を操作のたびに送るので、
+SQL の欄があると、どの欄を直しても保存できなくなる。そのため:
+
+- 集計・定義集の編集画面では SQL を**表示だけ**にし、フォームの中身からも外す（保存しても SQL は変わらない）
+- 集計を新しく作る・SQL を変えるのは AI（MCP・SSH 経由の save_question）の役目。画面の「新規作成」は出さない
+
 ## これから作るもの
 
-1. 定期のメール
-2. ダッシュボードの絞り込み（期間・担当など）
+1. ダッシュボードの絞り込み（期間・担当など）
