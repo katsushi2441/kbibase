@@ -106,6 +106,7 @@ class DemoSeed extends Command
             $base = 5 + $months * 0.18;                              // ゆるやかに伸びている
             $base *= in_array($d->month, [3, 12], true) ? 1.35 : ($d->month === 8 ? 0.7 : 1.0);  // 年度末・年末に多く、お盆に少ない
             $base *= $d->isWeekend() ? 0.25 : 1.0;
+            $base *= mt_rand(60, 140) / 100;                       // 日ごとのばらつき
             $cnt = max(0, (int) round($base + mt_rand(-20, 20) / 10));
             for ($k = 0; $k < $cnt; $k++) {
                 $c = $this->pick($cust, $d);

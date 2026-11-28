@@ -23,8 +23,8 @@ python3 - "$TMP/.htaccess" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
 s = s.replace('  Header always set X-Robots-Tag "noindex, nofollow"\n',
-              '  <If "%{REQUEST_URI} =~ m#^/kbibase/(admin|livewire)#">\n    Header always set X-Robots-Tag "noindex, nofollow"\n  </If>\n')
-assert 'm#^/kbibase/(admin' in s
+              '  <If "%{THE_REQUEST} =~ m#^[A-Z]+ /kbibase/(admin|livewire)#">\n    Header always set X-Robots-Tag "noindex, nofollow"\n  </If>\n')
+assert '/kbibase/(admin|livewire)#' in s
 open(p, 'w').write(s)
 PY
 mkdir -p "$TMP/demo-img"; cp -a ../demo/img/. "$TMP/demo-img/" 2>/dev/null || true
