@@ -19,6 +19,8 @@ class QuestionChart extends ChartWidget
 
     protected int|string|array $columnSpan = 2;
 
+    protected static bool $isLazy = false;
+
     private function question(): ?Question
     {
         return Question::find($this->questionId);

@@ -67,6 +67,6 @@ class Dashboard extends BaseDashboard
 
     public function getColumns(): int|array
     {
-        return ['md' => 2, 'xl' => 3];
+        return ['md' => 2, 'xl' => 4];   // 数字のカードは4つ並び、グラフは2つ並び、表は横いっぱい
     }
 }

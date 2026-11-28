@@ -18,6 +18,8 @@ class QuestionStat extends StatsOverviewWidget
 
     protected int|string|array $columnSpan = 1;
 
+    protected static bool $isLazy = false;
+
     protected function getStats(): array
     {
         $q = Question::find($this->questionId);

@@ -190,6 +190,7 @@ class DemoSeed extends Command
             ['受注金額（税込）', 'number', "SELECT SUM(total) AS 受注金額 FROM orders WHERE cancelled = 0 AND $w", ['受注金額（税込）'], '選んだ期間の受注金額の合計。'],
             ['受注件数', 'number', "SELECT COUNT(*) AS 受注件数 FROM orders WHERE cancelled = 0 AND $w", ['受注件数'], '選んだ期間の受注の数。'],
             ['粗利', 'number', "SELECT SUM((i.price - i.cost) * i.qty) AS 粗利 FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.cancelled = 0 AND o.created_at >= {{from}} AND o.created_at < {{to}}", ['粗利'], '選んだ期間の粗利の合計。'],
+            ['取引のある取引先の数', 'number', "SELECT COUNT(DISTINCT customer_id) AS 取引先数 FROM orders WHERE cancelled = 0 AND $w", ['取引のある取引先の数'], '選んだ期間に注文をくれた取引先の数。'],
             ['日別の受注件数と受注金額', 'line', "SELECT substr(created_at, 1, 10) AS 日, COUNT(*) AS 受注件数, SUM(total) AS 受注金額 FROM orders WHERE cancelled = 0 AND $w GROUP BY 日 ORDER BY 日", ['受注件数', '受注金額（税込）'], '選んだ期間の受注の動きを日ごとに見る。'],
             ['担当者別の受注金額', 'bar', "SELECT staff AS 担当者, SUM(total) AS 受注金額, COUNT(*) AS 受注件数 FROM orders WHERE cancelled = 0 AND $w GROUP BY staff ORDER BY 受注金額 DESC", ['受注金額（税込）', '受注件数'], '担当者ごとの受注。'],
             ['月別の受注金額（直近12か月）', 'bar', "SELECT substr(created_at, 1, 7) AS 月, SUM(total) AS 受注金額 FROM orders WHERE cancelled = 0 AND created_at >= date('now', '+9 hours', 'start of month', '-11 months') GROUP BY 月 ORDER BY 月", ['受注金額（税込）'], '期間の絞り込みに関係なく、直近12か月を月ごとに見る。'],

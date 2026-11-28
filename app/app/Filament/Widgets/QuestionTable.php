@@ -20,6 +20,8 @@ class QuestionTable extends Widget
 
     protected int|string|array $columnSpan = 'full';
 
+    protected static bool $isLazy = false;
+
     protected function getViewData(): array
     {
         $q = Question::find($this->questionId);
