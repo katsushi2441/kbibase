@@ -24,7 +24,7 @@ class ReportMailer
             }
             $r = $q->runAndStore();
             $subject = '【Kurage BI Base】'.$q->title.'（'.now()->format('Y-m-d').'）';
-            Mail::html($this->html($q, $r), function ($m) use ($to, $subject) {
+            Mail::html($this->html($q, $r, $trigger), function ($m) use ($to, $subject) {
                 $m->to($to)->subject($subject);
             });
             $log->fill(['ok' => true, 'row_count' => $r['row_count'] ?? 0, 'message' => '送りました']);
@@ -38,7 +38,7 @@ class ReportMailer
         return $log;
     }
 
-    public function html(Question $q, array $r): string
+    public function html(Question $q, array $r, string $trigger = 'schedule'): string
     {
         $cols = $r['columns'] ?? [];
         $rows = array_slice($r['rows'] ?? [], 0, self::MAX_ROWS);
@@ -69,7 +69,7 @@ class ReportMailer
         $h .= '<p style="color:#6b7280;font-size:12px;margin:4px 0 16px">'.$n.'行'.($n > self::MAX_ROWS ? '（メールには最初の'.self::MAX_ROWS.'行）' : '').'・'.now()->format('Y-m-d H:i').' に集計</p>';
         $h .= '<p style="margin:0 0 18px"><a href="'.e($url).'" style="background:#d97706;color:#fff;text-decoration:none;padding:8px 14px;border-radius:6px;font-size:14px">Kurage BI Base で開く</a></p>';
         $h .= '<div style="border-top:1px solid #e5e7eb;padding-top:10px;font-size:12.5px;color:#374151">';
-        $h .= '<p style="margin:0 0 6px"><b>どう数えたか</b>（確認：'.e($q->verified_by ?: '—').($q->verified_at ? ' '.$q->verified_at->format('Y-m-d') : '').'・データ：'.e(optional($q->dataSource)->name).'）</p>';
+        $h .= '<p style="margin:0 0 6px"><b>どう数えたか</b>（確認：'.($q->status === 'verified' ? e($q->verified_by ?: '済み').($q->verified_at ? ' '.$q->verified_at->format('Y-m-d') : '') : '<span style="color:#b45309">確認待ち（まだ人が確かめていません）</span>').'・データ：'.e(optional($q->dataSource)->name).'）</p>';
         foreach ($q->metrics() as $m) {
             $h .= '<p style="margin:0 0 4px">・<b>'.e($m->name).'</b>：'.e($m->definition).'</p>';
         }
