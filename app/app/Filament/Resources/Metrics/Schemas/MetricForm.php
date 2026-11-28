@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Filament\Resources\Metrics\Schemas;
+
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Textarea;
+use Filament\Schemas\Schema;
+
+class MetricForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Select::make('data_source_id')->label('データのつなぎ先')->relationship('dataSource', 'name')->required(),
+                TextInput::make('name')->label('数字の名前')->required()->placeholder('受注件数'),
+                TextInput::make('unit')->label('単位')->placeholder('件'),
+                TextInput::make('date_column')->label('数える日付')->placeholder('orders.created_at'),
+                Textarea::make('definition')->label('数え方')->required()->rows(4)->columnSpanFull()
+                    ->helperText('人と AI が読む説明です。何を含め、何を除くか、どの日付で数えるかを書きます。AI は集計の前に必ずここを読みます。'),
+                Textarea::make('sql')->label('見本の SQL')->rows(5)->columnSpanFull()
+                    ->helperText('この数え方で全体を数える SQL。AI は、これをもとに条件や区切りを足して集計します。'),
+                TextInput::make('updated_by')->label('最後に直した人'),
+            ]);
+    }
+}
