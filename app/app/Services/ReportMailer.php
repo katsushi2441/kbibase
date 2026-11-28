@@ -22,6 +22,9 @@ class ReportMailer
             if (! $to) {
                 throw new \RuntimeException('送り先がありません');
             }
+            if (config('kbibase.demo')) {
+                throw new \RuntimeException('デモではメールを送りません');
+            }
             $r = $q->runAndStore();
             $subject = '【Kurage BI Base】'.$q->title.'（'.now()->format('Y-m-d').'）';
             Mail::html($this->html($q, $r, $trigger), function ($m) use ($to, $subject) {

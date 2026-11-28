@@ -28,6 +28,13 @@ class DataSourceResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = '管理';
 
+    // 公開デモでは、つなぎ先は直せない（別のファイルを読ませることができてしまうため）
+    public static function canCreate(): bool { return ! config('kbibase.demo'); }
+
+    public static function canEdit($record): bool { return ! config('kbibase.demo'); }
+
+    public static function canDelete($record): bool { return ! config('kbibase.demo'); }
+
     public static function form(Schema $schema): Schema
     {
         return DataSourceForm::configure($schema);

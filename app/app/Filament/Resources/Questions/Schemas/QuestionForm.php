@@ -38,7 +38,8 @@ class QuestionForm
                 TextInput::make('dashboard_sort')->label('ダッシュボードの並び順')->numeric()->default(100)->helperText('小さいほど上に出ます。'),
                 TextInput::make('created_by')->label('作った人')->default(fn () => auth()->user()?->name),
                 Section::make('定期のメール')->columnSpanFull()->columns(4)
-                    ->description('決まった時刻に、この集計を実行し直して結果をメールで送ります。確認済みの集計だけが送られます。')
+                    ->description('決まった時刻に、この集計を実行し直して結果をメールで送ります。確認済みの集計だけが送られます。'
+                        .(config('kbibase.demo') ? '（デモでは設定だけで、メールは送りません）' : ''))
                     ->schema([
                         Select::make('schedule')->label('送る間隔')->options(Question::SCHEDULES)->default('none')->required()->live(),
                         Select::make('schedule_weekday')->label('曜日')->options(Question::WEEKDAYS)->default(1)

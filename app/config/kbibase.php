@@ -7,4 +7,10 @@ return [
 
     // MCP の入口の合言葉（Authorization: Bearer で渡す）
     'mcp_token' => (string) env('KBIBASE_MCP_TOKEN', ''),
+
+    // 公開デモ（proto.exbridge.jp/kbibase/）のときだけ true。架空のデータ・メールは送らない・つなぎ先は直せない・毎時元に戻す
+    'demo' => (bool) env('KBIBASE_DEMO', false),
+    'demo_email' => (string) env('KBIBASE_DEMO_EMAIL', 'demo@example.com'),
+    'demo_password' => (string) env('KBIBASE_DEMO_PASSWORD', ''),
+    'store_url' => (string) env('KBIBASE_STORE_URL', 'https://kappstore.exbridge.jp/'),
 ];

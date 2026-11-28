@@ -39,6 +39,7 @@ class ViewQuestion extends ViewRecord
                     Notification::make()->title('確認済みにしました')->success()->send();
                 }),
             Action::make('testMail')->label('試しに送る')->icon('heroicon-o-envelope')->color('gray')
+                ->visible(fn () => ! config('kbibase.demo'))
                 ->modalDescription('いまの結果を、この送り先だけに送ります。定期のメールの「送った印」は付きません。')
                 ->schema([TextInput::make('to')->label('送り先')->email()->required()->default(fn () => auth()->user()?->email)])
                 ->action(function (array $data) {

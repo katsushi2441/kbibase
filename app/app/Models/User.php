@@ -39,6 +39,9 @@ class User extends Authenticatable implements FilamentUser
     public function canAccessPanel(Panel $panel): bool
     {
         $allowed = array_map('strtolower', (array) config('kbibase.admin_emails', []));
+        if (config('kbibase.demo')) {
+            $allowed[] = strtolower((string) config('kbibase.demo_email'));   // 公開デモのログイン
+        }
         return in_array(strtolower($this->email), $allowed, true);
     }
 }
