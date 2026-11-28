@@ -7,6 +7,7 @@ use App\Models\Question;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Schema;
 
 class QuestionForm
@@ -24,6 +25,8 @@ class QuestionForm
                 Textarea::make('sql')->label('SQL（読むだけ）')->required()->rows(8)->columnSpanFull()
                     ->extraInputAttributes(['style' => 'font-family:monospace;font-size:13px'])
                     ->helperText('SELECT か WITH で始まる1文だけ。保存すると確認済みの印は外れ、確かめ直しになります。'),
+                Toggle::make('on_dashboard')->label('ダッシュボードに出す')->helperText('確認済みの集計だけが出ます。'),
+                TextInput::make('dashboard_sort')->label('ダッシュボードの並び順')->numeric()->default(100)->helperText('小さいほど上に出ます。'),
                 TextInput::make('created_by')->label('作った人')->default(fn () => auth()->user()?->name),
             ]);
     }

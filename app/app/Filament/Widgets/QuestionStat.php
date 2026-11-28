@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Filament\Widgets;
+
+use App\Models\Question;
+use Filament\Widgets\StatsOverviewWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
+
+/** 数字1つの集計（結果の1行目・最後の列）をカードで出す。 */
+class QuestionStat extends StatsOverviewWidget
+{
+    public ?int $questionId = null;
+
+    protected static bool $isDiscovered = false;
+
+    protected int|string|array $columnSpan = 1;
+
+    protected function getStats(): array
+    {
+        $q = Question::find($this->questionId);
+        if (! $q) {
+            return [];
+        }
+        $r = $q->freshResult();
+        $row = $r['rows'][0] ?? [];
+        $v = $row ? end($row) : null;
+        $label = is_numeric($v) ? number_format((float) $v) : (string) ($v ?? '—');
+        return [Stat::make($q->title, $label)->description('確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点')];
+    }
+
+    protected function getColumns(): int
+    {
+        return 1;
+    }
+}
