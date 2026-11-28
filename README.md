@@ -55,8 +55,21 @@ AI が集計を作り、Laravel ＋ Filament が保存・表示・共有を受�
 - 結果は最後の実行から5分たっていれば実行し直す（読むだけなので軽い）。各部品に「確認済み・何時点」を出す
 - 出せる集計が無いときは、確認済みにする手順を案内する
 
+## MCP の入口と AI の操作記録 — できた（2026-11-28）
+
+- 道具（9つ）: list_sources・describe_source・list_metrics・run_query（読むだけ）・list_questions・get_question・
+  save_question（必ず確認待ちで入る）・add_to_dashboard（確認済みになるまで出ない）・read_dashboard
+- 処理は `App\Mcp\Server` で共通。呼ばれた道具は「AIの操作記録」（McpLog・見るだけ）にすべて残す
+- 入口は2つ
+  - **SSH（当社の Claude Code はこちら）**: `mcp/kbibase_mcp_ssh.php`（手元で動く stdio の MCP）が、heteml に SSH で入って
+    `php artisan kbibase:mcp-call` を呼ぶ。SSH の接続先とパスワードは aixec/.env から読み、Claude Code の設定には書かない。
+    接続は ControlMaster で10分使い回す
+    - 登録: `claude mcp add kbibase -s user -- php /home/kojima/work/kbibase/mcp/kbibase_mcp_ssh.php`
+  - **HTTP**: `POST https://exbridge.jp/kbibase/mcp`（Authorization: Bearer KBIBASE_MCP_TOKEN）。
+    ただし heteml の WAF は本文に SQL があると 403 で止めるので、SQL を送る道具（run_query・save_question）は使えない
+    （中身を隠して WAF を通り抜ける作りはしない）
+
 ## これから作るもの
 
-1. MCP の入口（定義集を読む・読むだけの集計・保存・ダッシュボードに置く）と操作の記録
-2. 定期のメール
-3. ダッシュボードの絞り込み（期間・担当など）
+1. 定期のメール
+2. ダッシュボードの絞り込み（期間・担当など）
