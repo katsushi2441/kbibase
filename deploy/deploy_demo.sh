@@ -60,7 +60,7 @@ ENV
 fi
 # デモのログインと販売ページの URL は毎回 aixec/.env の値に合わせる
 grep -v -E '^(KBIBASE_DEMO_EMAIL|KBIBASE_DEMO_PASSWORD|KBIBASE_STORE_URL)=' .env > .env.tmp
-printf 'KBIBASE_DEMO_EMAIL=%s\nKBIBASE_DEMO_PASSWORD=%s\nKBIBASE_STORE_URL=%s\n' '${KBIBASE_DEMO_EMAIL:-demo@example.com}' '${KBIBASE_DEMO_PASSWORD}' '${KBIBASE_STORE_URL:-https://kappstore.exbridge.jp/app.php?id=c96057eb101e86e2#ref=kbibase-demo}' >> .env.tmp
+printf 'KBIBASE_DEMO_EMAIL=%s\nKBIBASE_DEMO_PASSWORD=%s\nKBIBASE_STORE_URL="%s"\n' '${KBIBASE_DEMO_EMAIL:-demo@example.com}' '${KBIBASE_DEMO_PASSWORD}' '${KBIBASE_STORE_URL:-https://kappstore.exbridge.jp/app.php?id=c96057eb101e86e2#ref=kbibase-demo}' >> .env.tmp
 mv .env.tmp .env; chmod 600 .env
 touch database/database.sqlite
 $PHP artisan migrate --force >/dev/null
