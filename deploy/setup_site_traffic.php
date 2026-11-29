@@ -1,0 +1,45 @@
+<?php
+/**
+ * exdirect.net・kappstore の「来た人と経路」と Search Console のつなぎ先と、数字の定義を本番に入れる（何度流しても同じになる）。
+ *   ホームに kbibase_setup_site_traffic.php の名前で置いて: cd ~ && php kbibase_setup_site_traffic.php
+ * データは collectors/site_traffic.py が ~/kbibase_data/site_traffic.sqlite に置く。
+ */
+require __DIR__.'/kbibase_app/vendor/autoload.php';
+$app = require __DIR__.'/kbibase_app/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+use App\Models\DataSource;
+use App\Models\Metric;
+
+$src = DataSource::updateOrCreate(['name' => '来た人と経路（exdirect.net・kappstore）'], [
+    'driver' => 'sqlite',
+    'database' => getenv('HOME').'/kbibase_data/site_traffic.sqlite',
+    'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'updates'],
+    'denied_columns' => [],
+    'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。'
+        .'site は exdirect.net か kappstore。日付（date）は日本時間の YYYY-MM-DD。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。'
+        .'経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。'
+        .'Search Console は 2〜3日遅れで確定し、ショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
+    'enabled' => true,
+]);
+
+$by = '小嶋（AIが下書き）';
+$defs = [
+    ['来た人', '人', 'その日にサイトを開いた人の数（visitors_daily の行数）。1日1人1行。ボット・巡回の UA、検索を名乗る巡回、参照元なしの開き方を何時間も繰り返す巡回、参照元なしでいきなり注文の画面に着く巡回などを除く（除いた数は excluded_daily）。同じ人でも、別の日・別の端末・別のブラウザなら別に数える。開いた日で数える。',
+        'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily'],
+    ['2ページ以上見た人', '人', '来た人のうち、その日に2ページ以上開いた人（pages >= 2）。1ページだけで帰った人や、見分けきれない巡回が混じりにくい。',
+        'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE pages >= 2'],
+    ['経路', '—', 'その日の最初のページ（着地）の参照元と URL の印で決めた入口（channel）。Google 広告＝gclid・gad_source 等、Google 商品の無料掲載＝srsltid（ショッピングタブや検索の商品表示）、Google 検索＝参照元 google、メール＝ref=mail-…、直接（参照元なし）＝ブックマーク・メールアプリ・入力など、サイトの中（続き）＝その日の最初の記録が中のページから（前の日から続けて見ている人）。',
+        'visitors_daily.date', 'SELECT channel, COUNT(*) AS people FROM visitors_daily GROUP BY channel'],
+    ['カートまで進んだ人', '人', 'exdirect.net はカート（/cart）を開いた人、kappstore は注文の画面（order.php）を開いた人（reached_cart = 1）。',
+        'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE reached_cart = 1'],
+    ['注文を終えた人', '人', 'exdirect.net は注文完了の画面（/cart/complete）まで進んだ人（reached_order = 1）。kappstore は支払いの完了（order.php?paid=1）を開いた人。11/16〜29 の exdirect.net は12人で、同じ期間の受注13件とほぼ合う（1人が2件注文した日がある）。',
+        'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE reached_order = 1'],
+    ['Search Console のクリック', '回', 'Google のふつうの検索（search_type=検索）と画像検索（画像検索）で、結果からサイトへのクリック（gsc_daily.clicks）。ショッピングタブの無料の掲載とショッピング広告は入らない。2〜3日遅れで確定する。',
+        'gsc_daily.date', "SELECT SUM(clicks) AS clicks FROM gsc_daily WHERE search_type = '検索'"],
+];
+foreach ($defs as [$name, $unit, $def, $col, $sql]) {
+    Metric::updateOrCreate(['data_source_id' => $src->id, 'name' => $name],
+        ['unit' => $unit, 'definition' => $def, 'date_column' => $col, 'sql' => $sql, 'updated_by' => $by]);
+}
+echo json_encode(['source_id' => $src->id, 'metrics' => Metric::where('data_source_id', $src->id)->pluck('id', 'name')], JSON_UNESCAPED_UNICODE), PHP_EOL;

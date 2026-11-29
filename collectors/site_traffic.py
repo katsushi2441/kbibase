@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""exdirect.net（X-Direct）と kappstore に「本当に来た人」と、その経路を数えて SQLite にためる。
+Search Console の数字（検索・画像のクリック、商品の表示、検索語句）も同じファイルに入れる。
+
+  /usr/bin/python3 collectors/site_traffic.py [--days 14] [--no-upload]
+
+読むだけ。
+  - アクセスの記録: heteml の simpletrack の記録（access-YYYY-MM.log）を FTP で取る。
+    前回の続きから取り足す（curl -C -）ので、毎回まるごとは取らない。
+    1行 = 「日時 | 訪問者ID | URL | 参照元 | UA | 題名」。訪問者IDは simpletrack が作るハッシュで、個人は分からない。
+  - Search Console: googleads/gsc_oauth.py のトークンで searchAnalytics を読む（2〜3日遅れで確定する）。
+直近 --days 日（既定 14 日）を消して入れ直す。初回は --days 90 で。
+ためたファイルは outputs/site_traffic.sqlite。heteml の ~/kbibase_data/site_traffic.sqlite へ .new で送ってから名前を付け替える。
+
+「人」の数え方（巡回を除く決まり。kappstore の scripts/access_report.py と media mesh に合わせた）:
+  1. UA にボット・巡回の語があるもの、UA が空のものを除く
+  2. その日1回だけ来て、参照元が検索エンジンで、着地URLに ?ref= が付いているか UA が「X11; Linux x86_64」のもの
+     （検索を名乗る巡回）を除く
+  （この記録は、参照元が分からないとき開いたページ自身の URL を参照元の欄に入れる。参照元＝そのページ自身は「参照元なし」と読む）
+  3. その日1回だけ来て、参照元が同じサイトの別のページのものを除く
+  3'. kappstore で、その日1回だけ・参照元なしで ref 付きの URL に着くもの（店の巡回。約7分おきに来る）を除く
+  4. http:// の ref 付きURLにサイトのトップを参照元として着くもの（誘導枠のリンクをたどる巡回）を除く
+  5. 参照元なしの開き方だけを、3時間以上にわたって繰り返すもの（開き直しを繰り返す巡回）を除く
+  6. 参照元なしで、注文・カートの画面にいきなり着くものを除く
+  除いた人数は excluded_daily に理由ごとに残す。
+経路は、その日の最初のページ（着地）の参照元と URL の印で決める:
+  gclid 等 → Google 広告 / srsltid → Google 商品の無料掲載 / 参照元 google → Google 検索 / yahoo・bing・その他の検索 /
+  ChatGPT など → AI / t.co・x.com → X / ref=mail-… → メール / 自社サイト → 自社サイトから / それ以外の参照元 → その他のサイト /
+  参照元なしで ref 付き → ref 付きリンク / 何もなし → 直接（ブックマーク・メールアプリ・入力）
+"""
+import argparse, collections, datetime as dt, json, os, re, sqlite3, subprocess, sys, urllib.error, urllib.parse, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "outputs", "site_traffic.sqlite")
+LOGDIR = os.path.join(ROOT, "outputs", "logs")
+ENV_FILE = os.environ.get("HETEML_ENV", "/home/kojima/work/aixec/.env")
+GSC_DIR = os.environ.get("GSC_OAUTH_DIR", "/home/kojima/work/googleads")
+JST = dt.timezone(dt.timedelta(hours=9))
+
+SITES = {
+    "exdirect.net": {"remote": "/web/exbridge_jp/exdirect", "gsc": "https://www.exdirect.net/",
+                     "hosts": ("exdirect.net", "www.exdirect.net")},
+    "kappstore": {"remote": "/web/kappstore_exbridge_jp", "gsc": "https://kappstore.exbridge.jp/",
+                  "hosts": ("kappstore.exbridge.jp",)},
+}
+OWN = {"exbridge.jp", "www.exbridge.jp", "kurage.exbridge.jp", "kappstore.exbridge.jp", "xb4g.com", "www.xb4g.com",
+       "proto.exbridge.jp", "exdirect.net", "www.exdirect.net", "katsushi2441.github.io", "xdirect.ocnk.net"}
+AI = {"chatgpt.com", "chat.openai.com", "perplexity.ai", "www.perplexity.ai", "gemini.google.com", "copilot.microsoft.com",
+      "copilot.com", "claude.ai", "duck.ai"}
+X = {"t.co", "x.com", "twitter.com", "mobile.twitter.com"}
+BOT = re.compile(r"bot|crawl|spider|slurp|mediapartners|curl|wget|python|httpclient|scrapy|headless|phantom|selenium|"
+                 r"playwright|puppeteer|http_request|facebookexternalhit|ahrefs|semrush|mj12|dataforseo|kgrowth|monitoring|"
+                 r"uptime|pingdom|zabbix|simpletrackverify|GoogleOther|Google-|Storebot|AdsBot|AIxEC|OGP Preview|Go-http|"
+                 r"okhttp|libwww|Java/|exbridge-site-check|gptbot|oai-searchbot|chatgpt-user|claude|anthropic|perplexity|"
+                 r"ccbot|bytespider|meta-externalagent|amazonbot|applebot|petalbot|yandex|baiduspider|naver|diffbot|"
+                 r"cohere|youbot|timpibot|omgili|duckduckbot|bingpreview", re.I)
+SEARCH_REF = re.compile(r"^https?://(www\.)?(google\.|bing\.com|search\.yahoo\.|duckduckgo\.com)", re.I)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS visitors_daily (
+  date TEXT, site TEXT, visitor TEXT, first_at TEXT, channel TEXT, detail TEXT, landing TEXT,
+  pages INTEGER, device TEXT, reached_cart INTEGER, reached_order INTEGER, PRIMARY KEY (date, site, visitor));
+CREATE INDEX IF NOT EXISTS ix_vis ON visitors_daily(site, date, channel);
+CREATE TABLE IF NOT EXISTS excluded_daily (
+  date TEXT, site TEXT, reason TEXT, visitors INTEGER, PRIMARY KEY (date, site, reason));
+CREATE TABLE IF NOT EXISTS gsc_daily (
+  date TEXT, site TEXT, search_type TEXT, clicks INTEGER, impressions INTEGER, position REAL,
+  PRIMARY KEY (date, site, search_type));
+CREATE TABLE IF NOT EXISTS gsc_appearance_daily (
+  date TEXT, site TEXT, appearance TEXT, clicks INTEGER, impressions INTEGER, PRIMARY KEY (date, site, appearance));
+CREATE TABLE IF NOT EXISTS gsc_queries_daily (
+  date TEXT, site TEXT, query TEXT, page TEXT, clicks INTEGER, impressions INTEGER, position REAL);
+CREATE INDEX IF NOT EXISTS ix_gq ON gsc_queries_daily(site, date);
+CREATE TABLE IF NOT EXISTS updates (updated_at TEXT, from_date TEXT, to_date TEXT, note TEXT);
+"""
+
+
+def env():
+    e = {}
+    for line in open(ENV_FILE, encoding="utf-8"):
+        m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+        if m:
+            e[m.group(1)] = m.group(2).strip('"\'')
+    return e
+
+
+# ---------- アクセスの記録 ----------
+def fetch_logs(site, months, e):
+    d = os.path.join(LOGDIR, site)
+    os.makedirs(d, exist_ok=True)
+    paths = []
+    for m in months:
+        p = os.path.join(d, f"access-{m}.log")
+        url = f"ftp://{e['FTP_HOST']}{SITES[site]['remote']}/access-{m}.log"
+        cmd = ["curl", "-sS", "--retry", "2", "-u", f"{e['FTP_USER']}:{e['FTP_PASS']}", url, "-o", p]
+        if os.path.exists(p) and os.path.getsize(p) > 0:
+            cmd[1:1] = ["-C", "-"]   # 続きから取り足す
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode not in (0, 33):   # 33 = 取り足す分がない
+            r2 = subprocess.run([c for c in cmd if c not in ("-C", "-")], capture_output=True, text=True)  # まるごと取り直す
+            if r2.returncode != 0 and not os.path.exists(p):
+                continue
+        if os.path.exists(p):
+            paths.append(p)
+    return paths
+
+
+def path_of(url):
+    u = re.sub(r"^https?://[^/]+", "", url).split("#")[0]
+    m = re.search(r"app\.php\?id=([0-9a-f]{8,})", u)
+    if m:
+        return "/app.php?id=" + m.group(1)
+    u = u.split("?")[0]
+    return (u or "/")[:200]
+
+
+def device(ua):
+    u = ua.lower()
+    if "ipad" in u or "tablet" in u:
+        return "タブレット"
+    if "iphone" in u or "android" in u or "mobile" in u:
+        return "スマートフォン"
+    return "パソコン"
+
+
+def channel(url, ref, site_hosts):
+    q = url.lower()
+    h = urllib.parse.urlparse(ref).netloc.lower()
+    refp = re.search(r"[?&#]ref=([^&#]*)", url)
+    refv = urllib.parse.unquote(refp.group(1)) if refp else ""
+    if re.search(r"[?&](gclid|gbraid|wbraid|gad_source)=", q):
+        return "Google 広告", ""
+    if "srsltid=" in q:
+        return "Google 商品の無料掲載", ""
+    if h in AI or "utm_source=chatgpt.com" in q or "utm_source=openai" in q:
+        return "AI（ChatGPT など）", h or "utm_source"
+    if re.search(r"(^|\.)google\.", h):
+        return "Google 検索", ""
+    if "yahoo" in h:
+        return "Yahoo 検索", ""
+    if "bing.com" in h:
+        return "Bing 検索", ""
+    if h in X:
+        return "X", refv
+    if refv.startswith("mail-"):
+        return "メール", refv
+    if h in site_hosts:
+        return "サイトの中（続き）", ""
+    if h in OWN:
+        return "自社サイトから", h + (" ref=" + refv if refv else "")
+    if h and re.search(r"search|duckduckgo|ecosia|nifty|biglobe|docomo|goo\.ne\.jp|naver|baidu", h):
+        return "その他の検索", h
+    if h:
+        return "その他のサイト", h
+    if refv:
+        return "ref 付きリンク", refv
+    return "直接（参照元なし）", ""
+
+
+def visitors(site, paths, day_from, day_to):
+    hits = collections.defaultdict(list)
+    bots = collections.Counter()
+    for p in paths:
+        for line in open(p, encoding="utf-8", errors="replace"):
+            f = [x.strip() for x in line.rstrip("\n").split("|")]
+            if len(f) < 5:
+                continue
+            ts, vid, url, ref, ua = f[:5]
+            d = ts[:10]
+            if not (day_from <= d <= day_to) or not vid:
+                continue
+            if not ua or BOT.search(ua):
+                bots[(d, "ボット・巡回の UA")] += 0  # 人数は下で数える
+                hits[(d, vid)].append(None)
+                continue
+            hits[(d, vid)].append((ts, url, ref, ua))
+    hosts = SITES[site]["hosts"]
+    rows, excl = [], collections.Counter()
+
+    def noref(u, r):
+        # この記録は、参照元が分からないとき開いたページ自身の URL を参照元の欄に入れる（2026-11-29 確認：
+        # ChatGPT・メールから来た人も参照元＝そのページになる）。なので「参照元がそのページ自身」は「参照元なし」と読む
+        return (not r) or r.split("#")[0] == u.split("#")[0]
+
+    for (d, vid), hs in hits.items():
+        if any(h is None for h in hs):
+            excl[(d, "ボット・巡回の UA")] += 1
+            continue
+        hs.sort()
+        ts, url, ref, ua = hs[0]
+        if noref(url, ref):
+            ref = ""
+        rh = urllib.parse.urlparse(ref).netloc.lower()
+        if len(hs) == 1:
+            if SEARCH_REF.search(ref or "") and (re.search(r"[?&#]ref=", url) or "X11; Linux x86_64" in ua):
+                excl[(d, "検索を名乗る巡回")] += 1
+                continue
+            if rh in hosts:
+                excl[(d, "1ページだけ・参照元が同じサイトの別のページ（巡回）")] += 1
+                continue
+            if site == "kappstore" and not ref and re.search(r"[?&#]ref=", url):
+                excl[(d, "1ページだけ・ref 付きの URL に参照元なしで着く（店の巡回）")] += 1
+                continue
+        if not ref and path_of(url).startswith(("/order.php", "/cart", "/phone/cart")):
+            # 人は商品のページを見てから注文の画面に進む。参照元なしでいきなり注文・カートの画面に着くのは巡回
+            # （kappstore で 11/25 に約13分おきに order.php?app=… を開いた27件。2026-11-29 確認）
+            excl[(d, "参照元なしで注文・カートの画面にいきなり着く巡回")] += 1
+            continue
+        if all(noref(u, r) for _, u, r, _ in hs) and len({t[11:13] for t, _, _, _ in hs}) >= 3:
+            # 外からもサイトの中からも来ず、参照元なしの開き方を3時間以上にわたって繰り返す
+            # （exdirect.net でトップ・メールの印・問い合わせを夜中も1〜2時間おきに同じ秒で開き直すもの）
+            excl[(d, "参照元なしの開き方を何時間も繰り返す巡回")] += 1
+            continue
+        if url.startswith("http://") and re.search(r"[?&#]ref=", url) and rh in hosts and \
+                urllib.parse.urlparse(ref).path in ("", "/"):
+            excl[(d, "ref 付きリンクをたどる巡回")] += 1
+            continue
+        ch, det = channel(url, ref, hosts)
+        paths_ = [path_of(u) for _, u, _, _ in hs]
+        if site == "exdirect.net":
+            cart = int(any(x.startswith(("/cart", "/phone/cart")) for x in paths_))
+            order = int(any(x.startswith(("/cart/complete", "/phone/cart/complete")) for x in paths_))
+        else:
+            cart = int(any(x.startswith("/order.php") for x in paths_))
+            order = int(any("paid=1" in u for _, u, _, _ in hs))
+        rows.append((d, site, vid, ts, ch, det[:120], path_of(url), len(hs), device(ua), cart, order))
+    return rows, [(d, site, r, n) for (d, r), n in excl.items()]
+
+
+# ---------- Search Console ----------
+def gsc_rows(site, day_from, day_to):
+    sys.path.insert(0, GSC_DIR)
+    from gsc_oauth import access_token
+    tok = access_token()
+    prop = SITES[site]["gsc"]
+
+    def q(body):
+        out, start = [], 0
+        while True:
+            req = urllib.request.Request(
+                f"https://www.googleapis.com/webmasters/v3/sites/{urllib.parse.quote(prop, safe='')}/searchAnalytics/query",
+                data=json.dumps({**body, "rowLimit": 25000, "startRow": start}).encode(),
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+            try:
+                r = json.loads(urllib.request.urlopen(req, timeout=120).read()).get("rows", [])
+            except urllib.error.HTTPError as e:
+                raise SystemExit(f"Search Console {e.code} {prop}: {e.read()[:300]}")
+            out += r
+            if len(r) < 25000:
+                return out
+            start += 25000
+
+    base = {"startDate": day_from, "endDate": day_to}
+    daily = []
+    for t in ("web", "image"):
+        for r in q({**base, "type": t, "dimensions": ["date"]}):
+            daily.append((r["keys"][0], site, {"web": "検索", "image": "画像検索"}[t], int(r["clicks"]), int(r["impressions"]),
+                          round(r["position"], 1)))
+    # 見え方（商品の表示など）は他の次元と一緒に分けられないので、1日ずつ取る
+    appear = []
+    d0, d1 = dt.date.fromisoformat(day_from), dt.date.fromisoformat(day_to)
+    while d0 <= d1:
+        ds = d0.isoformat()
+        appear += [(ds, site, r["keys"][0], int(r["clicks"]), int(r["impressions"]))
+                   for r in q({"startDate": ds, "endDate": ds, "dimensions": ["searchAppearance"]})]
+        d0 += dt.timedelta(days=1)
+    queries = [(r["keys"][0], site, r["keys"][1], re.sub(r"^https?://[^/]+", "", r["keys"][2]) or "/",
+                int(r["clicks"]), int(r["impressions"]), round(r["position"], 1))
+               for r in q({**base, "dimensions": ["date", "query", "page"]})
+               if r["clicks"] > 0 or r["impressions"] >= 10]
+    return daily, appear, queries
+
+
+# ---------- 保存と配置 ----------
+def save(day_from, day_to, vis, excl, daily, appear, queries):
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    db = sqlite3.connect(OUT)
+    db.executescript(SCHEMA)
+    w = (day_from, day_to)
+    for t in ("visitors_daily", "excluded_daily", "gsc_daily", "gsc_appearance_daily", "gsc_queries_daily"):
+        db.execute(f"DELETE FROM {t} WHERE date BETWEEN ? AND ?", w)
+    db.executemany("INSERT OR REPLACE INTO visitors_daily VALUES (?,?,?,?,?,?,?,?,?,?,?)", vis)
+    db.executemany("INSERT OR REPLACE INTO excluded_daily VALUES (?,?,?,?)", excl)
+    db.executemany("INSERT OR REPLACE INTO gsc_daily VALUES (?,?,?,?,?,?)", daily)
+    db.executemany("INSERT OR REPLACE INTO gsc_appearance_daily VALUES (?,?,?,?,?)", appear)
+    db.executemany("INSERT INTO gsc_queries_daily VALUES (?,?,?,?,?,?,?)", queries)
+    db.execute("INSERT INTO updates VALUES (?,?,?,?)", (dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), day_from, day_to,
+               f"visitors {len(vis)} / gsc_daily {len(daily)} / gsc_queries {len(queries)}"))
+    db.commit()
+    ok = db.execute("PRAGMA integrity_check").fetchone()[0]
+    db.execute("VACUUM")
+    db.close()
+    if ok != "ok":
+        raise SystemExit(f"integrity_check: {ok}")
+
+
+def upload(e):
+    se = dict(os.environ, SSHPASS=e["HETEML_SSH_PASS"])
+    port, dest = e.get("HETEML_SSH_PORT", "22"), f"{e['HETEML_SSH_USER']}@{e['HETEML_SSH_HOST']}"
+    opt = ["-o", "StrictHostKeyChecking=no"]
+    subprocess.run(["sshpass", "-e", "scp", *opt, "-P", port, OUT, f"{dest}:kbibase_data/site_traffic.sqlite.new"], env=se, check=True)
+    subprocess.run(["sshpass", "-e", "ssh", *opt, "-p", port, dest,
+                    "cd kbibase_data && chmod 600 site_traffic.sqlite.new && mv -f site_traffic.sqlite.new site_traffic.sqlite"],
+                   env=se, check=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--no-upload", action="store_true")
+    a = ap.parse_args()
+    now = dt.datetime.now(JST)
+    day_to = now.strftime("%Y-%m-%d")                                   # アクセスの記録は今日の分まで
+    day_from = (now - dt.timedelta(days=a.days)).strftime("%Y-%m-%d")
+    months = sorted({(now - dt.timedelta(days=i)).strftime("%Y-%m") for i in range(a.days + 1)})
+    e = env()
+    vis, excl, daily, appear, queries = [], [], [], [], []
+    summary = {"from": day_from, "to": day_to}
+    for site in SITES:
+        paths = fetch_logs(site, months, e)
+        v, x = visitors(site, paths, day_from, day_to)
+        vis += v; excl += x
+        dd, ap_, qq = gsc_rows(site, day_from, (now - dt.timedelta(days=1)).strftime("%Y-%m-%d"))
+        daily += dd; appear += ap_; queries += qq
+        summary[site] = {"visitors": len(v), "gsc_days": len(dd), "gsc_queries": len(qq)}
+    save(day_from, day_to, vis, excl, daily, appear, queries)
+    if not a.no_upload:
+        upload(e)
+        summary["uploaded"] = True
+    print(json.dumps(summary, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
