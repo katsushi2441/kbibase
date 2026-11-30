@@ -267,6 +267,7 @@ AI_AGENTS = [
     ("Applebot-Extended", "Apple", "学習の収集"), ("Bytespider", "ByteDance", "学習の収集"), ("CCBot", "Common Crawl", "学習の収集"),
     ("Google-NotebookLM", "Google", "利用者の依頼で開いた"), ("Gemini-Deep-Research", "Google", "利用者の依頼で開いた"),
 ]
+PROBE = re.compile(r"(^|/)\.[\w.-]|\.(ya?ml|json|env|vars|ini|sql|bak|config|php~)$|Jenkinsfile|^/(admin|wp-|vendor|cgi-bin)", re.I)
 AI_RE = [(re.compile(re.escape(a), re.I), a, s_, k) for a, s_, k in AI_AGENTS]
 
 
@@ -281,9 +282,12 @@ def ai_fetches(site, paths, day_from, day_to):
             d = ts[:10]
             if not (day_from <= d <= day_to):
                 continue
+            pth0 = path_of(url)
+            if PROBE.search(pth0):
+                continue   # AI を名乗って設定ファイル・認証情報を探す攻撃（11/17 12:04〜12:29 に ChatGPT・Claude・Perplexity の名乗りで .git/config など）
             for rx, a, s_, k in AI_RE:
                 if rx.search(ua):
-                    pth = path_of(url)
+                    pth = pth0
                     if re.search(r"\.(jpe?g|png|gif|webp|css|js|ico|svg|txt|xml)$", pth, re.I) and k != "利用者の依頼で開いた":
                         pth = "（画像・robots・サイトマップなど）"
                     elif k != "利用者の依頼で開いた":
