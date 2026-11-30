@@ -22,6 +22,13 @@ Search Console の数字（検索・画像のクリック、商品の表示、�
   4. http:// の ref 付きURLにサイトのトップを参照元として着くもの（誘導枠のリンクをたどる巡回）を除く
   5. 参照元なしの開き方だけを、3時間以上にわたって繰り返すもの（開き直しを繰り返す巡回）を除く
   6. 参照元なしで、注文・カートの画面にいきなり着くものを除く
+  7. パソコンの Chrome を名乗るのに、版番号が「133.0.6943.141」のように省略されていないものを除く
+     （本物のパソコンの Chrome は 2022年の v101 から「Chrome/158.0.0.0」としか名乗らない。exdirect.net 11/16〜29 で、
+     検索・広告から来た 2622人のうち2人だけ・カートまで進んだ人は0人。直接に206人・自社サイトからに257人いた）
+  8. 経路が「直接（参照元なし）」で、トップ以外のページに着き、パソコンの Chrome 148〜150 を名乗るものを除く
+     （exdirect.net 11/16〜29 の「直接」1803人のうち908人。検索・広告から来た人では2622人のうち16人・カートは0人。
+     11/17 は1日465人で、夜中も1時間に20人前後が1ページずつ、旧スマホ用の /phone/ の一覧や関係のない商品を開いた）
+  7・8 はカート・注文の画面まで進んだ人には当てない。
   除いた人数は excluded_daily に理由ごとに残す。
 経路は、その日の最初のページ（着地）の参照元と URL の印で決める:
   gclid 等 → Google 広告 / srsltid → Google 商品の無料掲載 / 参照元 google → Google 検索 / yahoo・bing・その他の検索 /
@@ -55,6 +62,8 @@ BOT = re.compile(r"bot|crawl|spider|slurp|mediapartners|curl|wget|python|httpcli
                  r"okhttp|libwww|Java/|exbridge-site-check|gptbot|oai-searchbot|chatgpt-user|claude|anthropic|perplexity|"
                  r"ccbot|bytespider|meta-externalagent|amazonbot|applebot|petalbot|yandex|baiduspider|naver|diffbot|"
                  r"cohere|youbot|timpibot|omgili|duckduckbot|bingpreview", re.I)
+DESKTOP_CHROME = re.compile(r"Chrome/(\d+)\.(\d+\.\d+\.\d+)")
+MOBILE_UA = re.compile(r"Android|iPhone|iPad|Mobile", re.I)
 SEARCH_REF = re.compile(r"^https?://(www\.)?(google\.|bing\.com|search\.yahoo\.|duckduckgo\.com)", re.I)
 
 SCHEMA = """
@@ -216,7 +225,6 @@ def visitors(site, paths, day_from, day_to):
                 urllib.parse.urlparse(ref).path in ("", "/"):
             excl[(d, "ref 付きリンクをたどる巡回")] += 1
             continue
-        ch, det = channel(url, ref, hosts)
         paths_ = [path_of(u) for _, u, _, _ in hs]
         if site == "exdirect.net":
             cart = int(any(x.startswith(("/cart", "/phone/cart")) for x in paths_))
@@ -224,6 +232,20 @@ def visitors(site, paths, day_from, day_to):
         else:
             cart = int(any(x.startswith("/order.php") for x in paths_))
             order = int(any("paid=1" in u for _, u, _, _ in hs))
+        ch, det = channel(url, ref, hosts)
+        cm = DESKTOP_CHROME.search(ua) if not MOBILE_UA.search(ua) else None
+        if cm and not cart and not order:
+            if cm.group(2) != "0.0.0":
+                # 本物のパソコンの Chrome は v101（2022年）から版番号の後ろを 0.0.0 にして名乗る（UA の簡略化）。
+                # 「Chrome/133.0.6943.141」「Chrome/99.0.4844.51」と全部名乗るのは、決まった UA を使い回す巡回（2026-11-30 確認）
+                excl[(d, "パソコンの Chrome なのに版番号が省略されていない巡回")] += 1
+                continue
+            if ch == "直接（参照元なし）" and 148 <= int(cm.group(1)) <= 150 and path_of(url) != "/" and \
+                    all(noref(u, r) for _, u, r, _ in hs):
+                # exdirect.net で 11/16 に139人・11/17 に465人・11/18 に106人、ほかの日も数人〜数十人。夜中も同じ調子で
+                # 1ページずつ、旧スマホ用の /phone/ の一覧や関係のない商品を開く。検索・広告から来た人ではこの版は0.6%（2026-11-30 確認）
+                excl[(d, "参照元なしでトップ以外に着く Chrome 148〜150 の巡回")] += 1
+                continue
         rows.append((d, site, vid, ts, ch, det[:120], path_of(url), len(hs), device(ua), cart, order))
     return rows, [(d, site, r, n) for (d, r), n in excl.items()]
 
