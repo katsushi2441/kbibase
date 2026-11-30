@@ -14,11 +14,12 @@ use App\Models\Metric;
 $src = DataSource::updateOrCreate(['name' => '来た人と経路（exdirect.net・kappstore）'], [
     'driver' => 'sqlite',
     'database' => getenv('HOME').'/kbibase_data/site_traffic.sqlite',
-    'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'updates'],
+    'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'ai_fetch_daily', 'updates'],
     'denied_columns' => [],
     'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。'
         .'site は exdirect.net か kappstore。日付（date）は日本時間の YYYY-MM-DD。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。'
         .'経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。'
+        .'ai_fetch_daily は ChatGPT・Claude・Perplexity などの AI がページを開いた回数（日・名乗り・ページごと。kind が「利用者の依頼で開いた」「AI検索の収集」「学習の収集」）。'
         .'Search Console は 2〜3日遅れで確定し、ショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
     'enabled' => true,
 ]);
@@ -37,6 +38,12 @@ $defs = [
         'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE reached_order = 1'],
     ['Search Console のクリック', '回', 'Google のふつうの検索（search_type=検索）と画像検索（画像検索）で、結果からサイトへのクリック（gsc_daily.clicks）。ショッピングタブの無料の掲載とショッピング広告は入らない。2〜3日遅れで確定する。',
         'gsc_daily.date', "SELECT SUM(clicks) AS clicks FROM gsc_daily WHERE search_type = '検索'"],
+    ['AIが利用者の依頼で開いた回数', '回', 'ChatGPT・Claude・Perplexity などで、人が頼んだその場で AI がページを開いた回数（ai_fetch_daily の kind=利用者の依頼で開いた・hits の合計）。名乗りは ChatGPT-User・Claude-User・Perplexity-User など。AI に「この商品を買える店を探して」「見積もりを頼んで」と頼んだ人の手前の動きで、11/30 のマルチベーカーPRO 2台のお問い合わせは、直前に ChatGPT-User がお問い合わせ・サンテック・利用規約を開いていた。Claude-User には当社の作業（Claude Code のページ確認）も混じる。巡回を除いた「来た人」には入らない。',
+        'ai_fetch_daily.date', "SELECT SUM(hits) AS hits FROM ai_fetch_daily WHERE kind = '利用者の依頼で開いた'"],
+    ['AIが依頼で開いたページ', '—', '利用者の依頼で AI が開いたページ（path）ごとの回数。どの商品・メーカー・お問い合わせが AI に読まれているか。',
+        'ai_fetch_daily.date', "SELECT path, service, SUM(hits) AS hits FROM ai_fetch_daily WHERE kind = '利用者の依頼で開いた' GROUP BY path, service ORDER BY hits DESC"],
+    ['AIの収集の回数', '回', 'AI 検索の回答に使うための収集（OAI-SearchBot・Claude-SearchBot・PerplexityBot など）と、学習用の収集（GPTBot・ClaudeBot・CCBot など）の回数（kind ごとの hits の合計）。巡回の商品ページは「/product/（まとめ）」のようにまとめて数える。',
+        'ai_fetch_daily.date', "SELECT kind, service, SUM(hits) AS hits FROM ai_fetch_daily WHERE kind <> '利用者の依頼で開いた' GROUP BY kind, service ORDER BY hits DESC"],
 ];
 foreach ($defs as [$name, $unit, $def, $col, $sql]) {
     Metric::updateOrCreate(['data_source_id' => $src->id, 'name' => $name],

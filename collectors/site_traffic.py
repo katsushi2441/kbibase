@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS gsc_appearance_daily (
 CREATE TABLE IF NOT EXISTS gsc_queries_daily (
   date TEXT, site TEXT, query TEXT, page TEXT, clicks INTEGER, impressions INTEGER, position REAL);
 CREATE INDEX IF NOT EXISTS ix_gq ON gsc_queries_daily(site, date);
+CREATE TABLE IF NOT EXISTS ai_fetch_daily (
+  date TEXT, site TEXT, service TEXT, kind TEXT, agent TEXT, path TEXT, hits INTEGER, first_at TEXT, last_at TEXT,
+  PRIMARY KEY (date, site, agent, path));
+CREATE INDEX IF NOT EXISTS ix_ai ON ai_fetch_daily(site, date, kind);
 CREATE TABLE IF NOT EXISTS updates (updated_at TEXT, from_date TEXT, to_date TEXT, note TEXT);
 """
 
@@ -250,6 +254,50 @@ def visitors(site, paths, day_from, day_to):
     return rows, [(d, site, r, n) for (d, r), n in excl.items()]
 
 
+# ---------- AI からのアクセス ----------
+# UA の名乗り → (サービス, 種類)。種類は「利用者の依頼で開いた」（ChatGPT などで人が頼んだその場で開く。いちばん買う人に近い）、
+# 「AI検索の収集」（回答に引用するために集める）、「学習の収集」（モデルの学習用に集める）。2026-12-01 ユーザー「足して」
+# （11/30 のマルチベーカーPRO 2台のお問い合わせは、直前に ChatGPT-User がお問い合わせ・サンテック・利用規約を開いていた）
+AI_AGENTS = [
+    ("ChatGPT-User", "ChatGPT", "利用者の依頼で開いた"), ("OAI-SearchBot", "ChatGPT", "AI検索の収集"), ("GPTBot", "ChatGPT", "学習の収集"),
+    ("Claude-User", "Claude", "利用者の依頼で開いた"), ("Claude-SearchBot", "Claude", "AI検索の収集"), ("ClaudeBot", "Claude", "学習の収集"),
+    ("Perplexity-User", "Perplexity", "利用者の依頼で開いた"), ("PerplexityBot", "Perplexity", "AI検索の収集"),
+    ("MistralAI-User", "Mistral", "利用者の依頼で開いた"), ("DuckAssistBot", "DuckDuckGo", "AI検索の収集"),
+    ("meta-externalfetcher", "Meta AI", "利用者の依頼で開いた"), ("meta-externalagent", "Meta AI", "学習の収集"),
+    ("Applebot-Extended", "Apple", "学習の収集"), ("Bytespider", "ByteDance", "学習の収集"), ("CCBot", "Common Crawl", "学習の収集"),
+    ("Google-NotebookLM", "Google", "利用者の依頼で開いた"), ("Gemini-Deep-Research", "Google", "利用者の依頼で開いた"),
+]
+AI_RE = [(re.compile(re.escape(a), re.I), a, s_, k) for a, s_, k in AI_AGENTS]
+
+
+def ai_fetches(site, paths, day_from, day_to):
+    agg = {}
+    for p in paths:
+        for line in open(p, encoding="utf-8", errors="replace"):
+            f = [x.strip() for x in line.rstrip("\n").split("|")]
+            if len(f) < 5:
+                continue
+            ts, _, url, _, ua = f[:5]
+            d = ts[:10]
+            if not (day_from <= d <= day_to):
+                continue
+            for rx, a, s_, k in AI_RE:
+                if rx.search(ua):
+                    pth = path_of(url)
+                    if re.search(r"\.(jpe?g|png|gif|webp|css|js|ico|svg|txt|xml)$", pth, re.I) and k != "利用者の依頼で開いた":
+                        pth = "（画像・robots・サイトマップなど）"
+                    elif k != "利用者の依頼で開いた":
+                        # 巡回は商品ページなどを数万回開くので、種類ごとにまとめる（依頼で開いたページは1ページずつ残す）
+                        m = re.match(r"^/(phone/|product-list/|product/|contact/product/)", pth)
+                        if m:
+                            pth = "/" + m.group(1) + "（まとめ）"
+                    key = (d, site, a, pth)
+                    r = agg.get(key)
+                    agg[key] = [s_, k, (r[2] + 1) if r else 1, min(r[3], ts) if r else ts, max(r[4], ts) if r else ts]
+                    break
+    return [(d, st, s_, k, a, pth, n, f0, f1) for (d, st, a, pth), (s_, k, n, f0, f1) in agg.items()]
+
+
 # ---------- Search Console ----------
 def gsc_rows(site, day_from, day_to):
     sys.path.insert(0, GSC_DIR)
@@ -295,20 +343,21 @@ def gsc_rows(site, day_from, day_to):
 
 
 # ---------- 保存と配置 ----------
-def save(day_from, day_to, vis, excl, daily, appear, queries):
+def save(day_from, day_to, vis, excl, daily, appear, queries, ai=()):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     db = sqlite3.connect(OUT)
     db.executescript(SCHEMA)
     w = (day_from, day_to)
-    for t in ("visitors_daily", "excluded_daily", "gsc_daily", "gsc_appearance_daily", "gsc_queries_daily"):
+    for t in ("visitors_daily", "excluded_daily", "gsc_daily", "gsc_appearance_daily", "gsc_queries_daily", "ai_fetch_daily"):
         db.execute(f"DELETE FROM {t} WHERE date BETWEEN ? AND ?", w)
     db.executemany("INSERT OR REPLACE INTO visitors_daily VALUES (?,?,?,?,?,?,?,?,?,?,?)", vis)
     db.executemany("INSERT OR REPLACE INTO excluded_daily VALUES (?,?,?,?)", excl)
     db.executemany("INSERT OR REPLACE INTO gsc_daily VALUES (?,?,?,?,?,?)", daily)
     db.executemany("INSERT OR REPLACE INTO gsc_appearance_daily VALUES (?,?,?,?,?)", appear)
     db.executemany("INSERT INTO gsc_queries_daily VALUES (?,?,?,?,?,?,?)", queries)
+    db.executemany("INSERT OR REPLACE INTO ai_fetch_daily VALUES (?,?,?,?,?,?,?,?,?)", ai)
     db.execute("INSERT INTO updates VALUES (?,?,?,?)", (dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), day_from, day_to,
-               f"visitors {len(vis)} / gsc_daily {len(daily)} / gsc_queries {len(queries)}"))
+               f"visitors {len(vis)} / ai_fetch {len(ai)} / gsc_daily {len(daily)} / gsc_queries {len(queries)}"))
     db.commit()
     ok = db.execute("PRAGMA integrity_check").fetchone()[0]
     db.execute("VACUUM")
@@ -337,16 +386,17 @@ def main():
     day_from = (now - dt.timedelta(days=a.days)).strftime("%Y-%m-%d")
     months = sorted({(now - dt.timedelta(days=i)).strftime("%Y-%m") for i in range(a.days + 1)})
     e = env()
-    vis, excl, daily, appear, queries = [], [], [], [], []
+    vis, excl, daily, appear, queries, ai = [], [], [], [], [], []
     summary = {"from": day_from, "to": day_to}
     for site in SITES:
         paths = fetch_logs(site, months, e)
         v, x = visitors(site, paths, day_from, day_to)
         vis += v; excl += x
+        ai += ai_fetches(site, paths, day_from, day_to)
         dd, ap_, qq = gsc_rows(site, day_from, (now - dt.timedelta(days=1)).strftime("%Y-%m-%d"))
         daily += dd; appear += ap_; queries += qq
-        summary[site] = {"visitors": len(v), "gsc_days": len(dd), "gsc_queries": len(qq)}
-    save(day_from, day_to, vis, excl, daily, appear, queries)
+        summary[site] = {"ai_fetch_rows": sum(1 for r in ai if r[1] == site), "visitors": len(v), "gsc_days": len(dd), "gsc_queries": len(qq)}
+    save(day_from, day_to, vis, excl, daily, appear, queries, ai)
     if not a.no_upload:
         upload(e)
         summary["uploaded"] = True
