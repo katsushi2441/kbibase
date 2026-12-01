@@ -31,7 +31,7 @@ Search Console の数字（検索・画像のクリック、商品の表示、�
   7・8 はカート・注文の画面まで進んだ人には当てない。
   除いた人数は excluded_daily に理由ごとに残す。
 経路は、その日の最初のページ（着地）の参照元と URL の印で決める:
-  gclid 等 → Google 広告 / srsltid → Google 商品の無料掲載 / 参照元 google → Google 検索 / yahoo・bing・その他の検索 /
+  gclid 等 → Google 広告 / srsltid → Google 商品の無料掲載（参照元が Yahoo・Bing・楽天などの検索・サイトの中ならそちら） / 参照元 google → Google 検索 / yahoo・bing・その他の検索 /
   ChatGPT など → AI / t.co・x.com → X / ref=mail-… → メール / 自社サイト → 自社サイトから / それ以外の参照元 → その他のサイト /
   参照元なしで ref 付き → ref 付きリンク / 何もなし → 直接（ブックマーク・メールアプリ・入力）
 """
@@ -144,7 +144,18 @@ def channel(url, ref, site_hosts):
     refv = urllib.parse.unquote(refp.group(1)) if refp else ""
     if re.search(r"[?&](gclid|gbraid|wbraid|gad_source)=", q):
         return "Google 広告", ""
+    # 参照元が Google 以外の検索・サイトの中なら、srsltid の印より参照元で決める（2026-12-01）。
+    # Yahoo! JAPAN・楽天の検索も Google と同じ結果を出し、商品のリンクに srsltid が付く。12/1 は srsltid の人の
+    # 約2割が search.yahoo.co.jp から来ていて、Search Console に入らない人まで「Google 商品の無料掲載」に数えていた。
     if "srsltid=" in q:
+        if "yahoo" in h:
+            return "Yahoo 検索", ""
+        if "bing.com" in h:
+            return "Bing 検索", ""
+        if h in site_hosts:
+            return "サイトの中（続き）", ""
+        if h and not re.search(r"(^|\.)google\.", h) and re.search(r"search|duckduckgo|ecosia|nifty|biglobe|docomo|goo\.ne\.jp|naver|baidu|rakuten", h):
+            return "その他の検索", h
         return "Google 商品の無料掲載", ""
     if h in AI or "utm_source=chatgpt.com" in q or "utm_source=openai" in q:
         return "AI（ChatGPT など）", h or "utm_source"
@@ -328,7 +339,8 @@ def gsc_rows(site, day_from, day_to):
     base = {"startDate": day_from, "endDate": day_to}
     daily = []
     for t in ("web", "image"):
-        for r in q({**base, "type": t, "dimensions": ["date"]}):
+        # dataState=all: 確定前の直近の日も入れる（ダッシュボードで来た人と並べるため・2026-12-01）。直近14日は毎回入れ直すので、確定すれば置き換わる
+        for r in q({**base, "type": t, "dimensions": ["date"], "dataState": "all"}):
             daily.append((r["keys"][0], site, {"web": "検索", "image": "画像検索"}[t], int(r["clicks"]), int(r["impressions"]),
                           round(r["position"], 1)))
     # 見え方（商品の表示など）は他の次元と一緒に分けられないので、1日ずつ取る
