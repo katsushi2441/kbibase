@@ -8,4 +8,8 @@
   .fi-sidebar-item-active .fi-sidebar-item-btn,.fi-sidebar-item.fi-active>a{background:#e3f6f3!important}
   .fi-section,.fi-wi-stats-overview-stat{border-radius:14px!important}
   .fi-header-heading{letter-spacing:.01em}
+  /* 主なボタンは濃いティールに白い文字（明るい色だと文字が読みにくい） */
+  .fi-btn.fi-color-primary,.fi-btn-color-primary,.fi-color-primary.fi-btn{background:#0a9a8f!important;color:#fff!important}
+  .fi-btn.fi-color-primary:hover,.fi-btn-color-primary:hover{background:#087f76!important}
+  .fi-btn.fi-color-primary .fi-btn-label,.fi-btn.fi-color-primary svg{color:#fff!important}
 </style>
