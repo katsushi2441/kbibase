@@ -14,9 +14,9 @@ use App\Models\Metric;
 $src = DataSource::updateOrCreate(['name' => '来た人と経路（exdirect.net・kappstore）'], [
     'driver' => 'sqlite',
     'database' => getenv('HOME').'/kbibase_data/site_traffic.sqlite',
-    'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'ai_fetch_daily', 'updates'],
+    'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'ai_fetch_daily', 'gsc_daily_jst', 'gsc_hourly', 'updates'],
     'denied_columns' => [],
-    'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。site は exdirect.net か kappstore。日付: visitors_daily・excluded_daily・ai_fetch_daily・updates は日本時間。gsc_daily・gsc_appearance_daily・gsc_queries_daily は Search Console の区切りで米国太平洋時間（日本時間の17時に切り替わる。夏は16時）。Search Console の数字を日本時間の表（来た人・受注・広告）と同じ日付で並べて比べない。Search Console の直近2〜3日は確定前の速報値で、あとから増える。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。ai_fetch_daily は ChatGPT・Claude・Perplexity などの AI がページを開いた回数（日・名乗り・ページごと。kind が「利用者の依頼で開いた」「AI検索の収集」「学習の収集」）。Search Console にはショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
+    'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。site は exdirect.net か kappstore。日付: visitors_daily・excluded_daily・ai_fetch_daily・updates は日本時間。gsc_daily・gsc_appearance_daily・gsc_queries_daily は Search Console の区切りで米国太平洋時間（日本時間の17時に切り替わる。夏は16時）。Search Console の数字を日本時間の表（来た人・受注・広告）と同じ日付で並べて比べない。日本時間の日付で比べるときは gsc_daily_jst（Search Console の1時間ごとの数字を日本時間の日付で足したもの。2026-11-22 から。complete = 1 が0時〜23時そろった日）を使う。gsc_hourly は1時間ごと（hour は日本時間の「YYYY-MM-DD HH」）。Search Console の直近2〜3日は確定前の速報値で、あとから増える。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。ai_fetch_daily は ChatGPT・Claude・Perplexity などの AI がページを開いた回数（日・名乗り・ページごと。kind が「利用者の依頼で開いた」「AI検索の収集」「学習の収集」）。Search Console にはショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
     'enabled' => true,
 ]);
 
@@ -40,6 +40,8 @@ $defs = [
         'ai_fetch_daily.date', "SELECT path, service, SUM(hits) AS hits FROM ai_fetch_daily WHERE kind = '利用者の依頼で開いた' GROUP BY path, service ORDER BY hits DESC"],
     ['AIの収集の回数', '回', 'AI 検索の回答に使うための収集（OAI-SearchBot・Claude-SearchBot・PerplexityBot など）と、学習用の収集（GPTBot・ClaudeBot・CCBot など）の回数（kind ごとの hits の合計）。巡回の商品ページは「/product/（まとめ）」のようにまとめて数える。',
         'ai_fetch_daily.date', "SELECT kind, service, SUM(hits) AS hits FROM ai_fetch_daily WHERE kind <> '利用者の依頼で開いた' GROUP BY kind, service ORDER BY hits DESC"],
+    ['Search Console のクリック（日本時間の日付）', '回', 'Search Console の1時間ごとのクリック（gsc_hourly）を日本時間の日付で足したもの（gsc_daily_jst.clicks）。来た人・受注・広告と同じ日付で比べられる。Search Console の API が1時間ごとの数字を直近の約10日しか返さないので、毎日取ってためている（2026-11-22 から）。complete = 1 の日だけ使う（0時〜23時がそろった日）。直近2〜3日は速報値で、あとから増える。',
+        'gsc_daily_jst.date', "SELECT SUM(clicks) AS clicks FROM gsc_daily_jst WHERE search_type = '検索' AND complete = 1"],
 ];
 foreach ($defs as [$name, $unit, $def, $col, $sql]) {
     Metric::updateOrCreate(['data_source_id' => $src->id, 'name' => $name],

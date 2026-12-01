@@ -86,6 +86,13 @@ CREATE TABLE IF NOT EXISTS ai_fetch_daily (
   PRIMARY KEY (date, site, agent, path));
 CREATE INDEX IF NOT EXISTS ix_ai ON ai_fetch_daily(site, date, kind);
 CREATE TABLE IF NOT EXISTS updates (updated_at TEXT, from_date TEXT, to_date TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS gsc_hourly (
+  hour TEXT, site TEXT, search_type TEXT, clicks INTEGER, impressions INTEGER, PRIMARY KEY (hour, site, search_type));
+CREATE TABLE IF NOT EXISTS gsc_hourly_cover (
+  site TEXT, search_type TEXT, first_hour TEXT, last_hour TEXT, PRIMARY KEY (site, search_type));
+CREATE TABLE IF NOT EXISTS gsc_daily_jst (
+  date TEXT, site TEXT, search_type TEXT, clicks INTEGER, impressions INTEGER, hours INTEGER, complete INTEGER,
+  PRIMARY KEY (date, site, search_type));
 """
 
 
@@ -358,8 +365,52 @@ def gsc_rows(site, day_from, day_to):
     return daily, appear, queries
 
 
+def gsc_hourly(site):
+    """Search Console の1時間ごとのクリック（2026-12-02 ユーザー「時間ごとに集計して、日本時間で日付ごとに出せないの？」）。
+    Search Console の日付は米国太平洋時間なので、日本時間の来た人・受注と同じ日付で並べられない。API は直近の約10日だけ
+    1時間ごとの数字（dataState=hourly_all）を返すので、毎日取ってためていき、日本時間の時刻に直して gsc_hourly に置く。
+    戻り値: 行 [(時刻 'YYYY-MM-DD HH'（日本時間）, site, 検索/画像検索, clicks, impressions)] と、取れた範囲 {search_type: (最初, 最後)}"""
+    sys.path.insert(0, GSC_DIR)
+    from gsc_oauth import access_token
+    tok = access_token()
+    prop = SITES[site]["gsc"]
+    now = dt.datetime.now(JST)
+    rows, cover = [], {}
+    for t, name in (("web", "検索"), ("image", "画像検索")):
+        body = {"startDate": (now - dt.timedelta(days=12)).strftime("%Y-%m-%d"), "endDate": now.strftime("%Y-%m-%d"),
+                "type": t, "dimensions": ["hour"], "dataState": "hourly_all", "rowLimit": 25000}
+        req = urllib.request.Request(
+            f"https://www.googleapis.com/webmasters/v3/sites/{urllib.parse.quote(prop, safe='')}/searchAnalytics/query",
+            data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+        try:
+            got = json.loads(urllib.request.urlopen(req, timeout=120).read()).get("rows", [])
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"Search Console（1時間ごと）{e.code} {prop}: {e.read()[:300]}")
+        hs = []
+        for r in got:
+            h = dt.datetime.fromisoformat(r["keys"][0]).astimezone(JST).strftime("%Y-%m-%d %H")
+            hs.append(h)
+            rows.append((h, site, name, int(r["clicks"]), int(r["impressions"])))
+        if hs:
+            cover[name] = (min(hs), max(hs))
+    if cover:   # 取れた範囲は検索と画像検索で同じ（数字の無い時刻は行が返らないだけ）なので、両方の広いほうにそろえる
+        h0, h1 = min(v[0] for v in cover.values()), max(v[1] for v in cover.values())
+        cover = {name: (h0, h1) for name in ("検索", "画像検索")}
+    return rows, cover
+
+
+def rebuild_gsc_daily_jst(db):
+    """gsc_hourly を日本時間の日付ごとに足して gsc_daily_jst を作り直す。0時〜23時がそろって取れている日だけ complete=1"""
+    db.execute("DELETE FROM gsc_daily_jst")
+    db.execute("""INSERT INTO gsc_daily_jst
+        SELECT substr(h.hour, 1, 10), h.site, h.search_type, SUM(h.clicks), SUM(h.impressions), COUNT(*),
+               (substr(h.hour, 1, 10) || ' 00' >= c.first_hour AND substr(h.hour, 1, 10) || ' 23' <= c.last_hour)
+        FROM gsc_hourly h JOIN gsc_hourly_cover c ON c.site = h.site AND c.search_type = h.search_type
+        GROUP BY substr(h.hour, 1, 10), h.site, h.search_type""")
+
+
 # ---------- 保存と配置 ----------
-def save(day_from, day_to, vis, excl, daily, appear, queries, ai=()):
+def save(day_from, day_to, vis, excl, daily, appear, queries, ai=(), hourly=(), cover=None):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     db = sqlite3.connect(OUT)
     db.executescript(SCHEMA)
@@ -372,6 +423,13 @@ def save(day_from, day_to, vis, excl, daily, appear, queries, ai=()):
     db.executemany("INSERT OR REPLACE INTO gsc_appearance_daily VALUES (?,?,?,?,?)", appear)
     db.executemany("INSERT INTO gsc_queries_daily VALUES (?,?,?,?,?,?,?)", queries)
     db.executemany("INSERT OR REPLACE INTO ai_fetch_daily VALUES (?,?,?,?,?,?,?,?,?)", ai)
+    for (site, name), (h0, h1) in (cover or {}).items():   # 取れた範囲だけ入れ直す（それより前の時刻はためたまま残す）
+        db.execute("DELETE FROM gsc_hourly WHERE site = ? AND search_type = ? AND hour BETWEEN ? AND ?", (site, name, h0, h1))
+        old = db.execute("SELECT first_hour, last_hour FROM gsc_hourly_cover WHERE site = ? AND search_type = ?", (site, name)).fetchone()
+        db.execute("INSERT OR REPLACE INTO gsc_hourly_cover VALUES (?,?,?,?)",
+                   (site, name, min(h0, old[0]) if old else h0, max(h1, old[1]) if old else h1))
+    db.executemany("INSERT OR REPLACE INTO gsc_hourly VALUES (?,?,?,?,?)", hourly)
+    rebuild_gsc_daily_jst(db)
     db.execute("INSERT INTO updates VALUES (?,?,?,?)", (dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), day_from, day_to,
                f"visitors {len(vis)} / ai_fetch {len(ai)} / gsc_daily {len(daily)} / gsc_queries {len(queries)}"))
     db.commit()
@@ -403,6 +461,7 @@ def main():
     months = sorted({(now - dt.timedelta(days=i)).strftime("%Y-%m") for i in range(a.days + 1)})
     e = env()
     vis, excl, daily, appear, queries, ai = [], [], [], [], [], []
+    hourly, cover = [], {}
     summary = {"from": day_from, "to": day_to}
     for site in SITES:
         paths = fetch_logs(site, months, e)
@@ -411,8 +470,10 @@ def main():
         ai += ai_fetches(site, paths, day_from, day_to)
         dd, ap_, qq = gsc_rows(site, day_from, (now - dt.timedelta(days=1)).strftime("%Y-%m-%d"))
         daily += dd; appear += ap_; queries += qq
+        hh, cv = gsc_hourly(site)
+        hourly += hh; cover.update({(site, k): v for k, v in cv.items()})
         summary[site] = {"ai_fetch_rows": sum(1 for r in ai if r[1] == site), "visitors": len(v), "gsc_days": len(dd), "gsc_queries": len(qq)}
-    save(day_from, day_to, vis, excl, daily, appear, queries, ai)
+    save(day_from, day_to, vis, excl, daily, appear, queries, ai, hourly, cover)
     if not a.no_upload:
         upload(e)
         summary["uploaded"] = True
