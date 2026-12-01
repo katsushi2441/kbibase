@@ -30,9 +30,21 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            // 製品の見た目（2026-12-01 ユーザー指示「エクスブリッジのロゴとか、kurageキャラの画像とか入れて、プロダクトとして、もっとデザインよくして」）
+            ->brandName('Kurage BI Base')
+            ->brandLogo(fn () => view('filament.brand.logo'))
+            ->brandLogoHeight('2.6rem')
+            ->favicon(asset('img/brand/favicon.png'))
+            ->font('Noto Sans JP')
+            ->darkMode(false)
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::hex('#0a9a8f'),
+                'gray' => Color::Slate,
             ])
+            ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.brand.styles'))
+            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_BEFORE, fn () => view('filament.brand.login-hero'))
+            ->renderHook(PanelsRenderHook::SIMPLE_LAYOUT_END, fn () => view('filament.brand.footer'))
+            ->renderHook(PanelsRenderHook::SIDEBAR_FOOTER, fn () => view('filament.brand.footer'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([
