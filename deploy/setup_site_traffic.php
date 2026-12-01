@@ -16,11 +16,7 @@ $src = DataSource::updateOrCreate(['name' => '来た人と経路（exdirect.net�
     'database' => getenv('HOME').'/kbibase_data/site_traffic.sqlite',
     'allowed_tables' => ['visitors_daily', 'excluded_daily', 'gsc_daily', 'gsc_appearance_daily', 'gsc_queries_daily', 'ai_fetch_daily', 'updates'],
     'denied_columns' => [],
-    'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。'
-        .'site は exdirect.net か kappstore。日付（date）は日本時間の YYYY-MM-DD。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。'
-        .'経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。'
-        .'ai_fetch_daily は ChatGPT・Claude・Perplexity などの AI がページを開いた回数（日・名乗り・ページごと。kind が「利用者の依頼で開いた」「AI検索の収集」「学習の収集」）。'
-        .'Search Console は 2〜3日遅れで確定し、ショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
+    'note' => 'exdirect.net と kappstore のアクセスの記録（simpletrack）から、巡回を除いた人を1日1人1行で数えたもの（visitors_daily）と、Search Console の数字。site は exdirect.net か kappstore。日付: visitors_daily・excluded_daily・ai_fetch_daily・updates は日本時間。gsc_daily・gsc_appearance_daily・gsc_queries_daily は Search Console の区切りで米国太平洋時間（日本時間の17時に切り替わる。夏は16時）。Search Console の数字を日本時間の表（来た人・受注・広告）と同じ日付で並べて比べない。Search Console の直近2〜3日は確定前の速報値で、あとから増える。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。経路（channel）はその日の最初のページの参照元と URL の印（gclid・srsltid・ref=mail-…）で決める。除いた巡回は excluded_daily に理由ごと。ai_fetch_daily は ChatGPT・Claude・Perplexity などの AI がページを開いた回数（日・名乗り・ページごと。kind が「利用者の依頼で開いた」「AI検索の収集」「学習の収集」）。Search Console にはショッピングタブの無料の掲載と広告は入らない。直近14日は毎回入れ直す。',
     'enabled' => true,
 ]);
 
