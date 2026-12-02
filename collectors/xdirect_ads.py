@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS mc_status_daily (
   date TEXT PRIMARY KEY, total INTEGER, eligible INTEGER, disapproved INTEGER, pending INTEGER, account_issues INTEGER);
 CREATE TABLE IF NOT EXISTS mc_issues_daily (
   date TEXT, issue_code TEXT, products INTEGER, PRIMARY KEY (date, issue_code));
+CREATE TABLE IF NOT EXISTS ads_settings_daily (
+  date TEXT, campaign_id TEXT, campaign TEXT, channel TEXT, status TEXT, budget_yen REAL, bids TEXT,
+  PRIMARY KEY (date, campaign_id));
+CREATE TABLE IF NOT EXISTS ads_changes (
+  changed_at TEXT, campaign TEXT, kind TEXT, target TEXT, before TEXT, after TEXT, items INTEGER, client TEXT,
+  PRIMARY KEY (changed_at, campaign, kind, target, before, after));
 CREATE TABLE IF NOT EXISTS updates (
   updated_at TEXT, from_date TEXT, to_date TEXT, note TEXT);
 """
@@ -104,6 +110,79 @@ def ads_rows(days_from, days_to):
         mm = re.search(r"/product/(\d+)", url or "")
         landing.append([d, c, ch, url, mm.group(1) if mm else None, None, l[0], l[1], round(l[2], 2), l[3], l[4]])
     return camp, terms, shop, landing
+
+
+# ---------- 広告の設定（予算・入札）と変更の記録（2026-12-03 ユーザー「kbibaseに反映して」）----------
+def _yen(m):
+    return None if m is None else round(m / 1e6, 1)
+
+
+def ads_settings(today):
+    """今日の時点の、キャンペーンごとの状態・1日の予算・入札（広告グループ・商品グループの入札。同じ値はまとめる）。"""
+    from google.ads.googleads.client import GoogleAdsClient
+    ga = GoogleAdsClient.load_from_storage(GOOGLE_ADS_YAML).get_service("GoogleAdsService")
+    camps = {}
+    for r in ga.search(customer_id=ADS_CID, query="""SELECT campaign.id, campaign.name, campaign.advertising_channel_type, campaign.status,
+            campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED'"""):
+        camps[r.campaign.id] = [r.campaign.name, r.campaign.advertising_channel_type.name, r.campaign.status.name,
+                                _yen(r.campaign_budget.amount_micros), collections.Counter()]
+    for r in ga.search(customer_id=ADS_CID, query="""SELECT campaign.id, ad_group.status, ad_group.cpc_bid_micros FROM ad_group
+            WHERE campaign.status != 'REMOVED' AND ad_group.status = 'ENABLED'"""):
+        camps[r.campaign.id][4][f"広告グループ {_yen(r.ad_group.cpc_bid_micros):g}円"] += 1
+    for r in ga.search(customer_id=ADS_CID, query="""SELECT campaign.id, ad_group_criterion.listing_group.case_value.product_custom_attribute.value,
+            ad_group_criterion.cpc_bid_micros, ad_group_criterion.negative FROM ad_group_criterion
+            WHERE campaign.status != 'REMOVED' AND ad_group.status = 'ENABLED' AND ad_group_criterion.type = 'LISTING_GROUP'
+            AND ad_group_criterion.listing_group.type = 'UNIT' AND ad_group_criterion.status != 'REMOVED'"""):
+        a = r.ad_group_criterion
+        v = a.listing_group.case_value.product_custom_attribute.value or "それ以外"
+        camps[r.campaign.id][4][f"商品 {v} " + ("除外" if a.negative else f"{_yen(a.cpc_bid_micros):g}円")] += 1
+    rows = []
+    for cid, (name, ch, st, bud, bids) in camps.items():
+        txt = " / ".join(f"{k}" + (f" ×{n}" if n > 1 else "") for k, n in sorted(bids.items()))
+        rows.append((today, str(cid), name, ch, st, bud, txt))
+    return rows
+
+
+def ads_changes():
+    """Google 広告の変更の記録（API で取れるのは直近30日）。予算・入札・状態の変更を、同じ時刻・同じ中身はまとめて件数に。"""
+    from google.ads.googleads.client import GoogleAdsClient
+    ga = GoogleAdsClient.load_from_storage(GOOGLE_ADS_YAML).get_service("GoogleAdsService")
+    names, by_budget = {}, {}
+    for r in ga.search(customer_id=ADS_CID, query="SELECT campaign.id, campaign.name, campaign.campaign_budget FROM campaign"):
+        names[f"customers/{ADS_CID}/campaigns/{r.campaign.id}"] = r.campaign.name
+        by_budget[r.campaign.campaign_budget] = r.campaign.name
+    now = dt.datetime.now(JST)
+    lo, hi = (now - dt.timedelta(days=29)).strftime("%Y-%m-%d"), (now + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+    agg = collections.Counter()
+    for r in ga.search(customer_id=ADS_CID, query=f"""SELECT change_event.change_date_time, change_event.change_resource_type,
+            change_event.change_resource_name, change_event.changed_fields, change_event.old_resource, change_event.new_resource,
+            change_event.campaign, change_event.client_type FROM change_event
+            WHERE change_event.change_date_time >= '{lo}' AND change_event.change_date_time <= '{hi}'
+            AND change_event.change_resource_type IN ('CAMPAIGN_BUDGET', 'CAMPAIGN', 'AD_GROUP', 'AD_GROUP_CRITERION')
+            ORDER BY change_event.change_date_time LIMIT 10000"""):
+        e = r.change_event
+        t = e.change_date_time[:16]
+        kind = e.change_resource_type.name
+        paths = set(e.changed_fields.paths)
+        camp = names.get(e.campaign) or by_budget.get(e.change_resource_name) or ""
+        o, n = e.old_resource, e.new_resource
+        if kind == "CAMPAIGN_BUDGET" and "amount_micros" in paths:
+            item = ("1日の予算", "", _yen(o.campaign_budget.amount_micros) if o.campaign_budget.amount_micros else "（新規）", _yen(n.campaign_budget.amount_micros))
+        elif kind == "CAMPAIGN" and "status" in paths:
+            item = ("キャンペーンの状態", "", o.campaign.status.name if o.campaign.status else "（新規）", n.campaign.status.name)
+        elif kind == "AD_GROUP" and "cpc_bid_micros" in paths:
+            item = ("入札（広告グループ）", "", _yen(o.ad_group.cpc_bid_micros), _yen(n.ad_group.cpc_bid_micros))
+        elif kind == "AD_GROUP" and "status" in paths:
+            item = ("広告グループの状態", "", o.ad_group.status.name, n.ad_group.status.name)
+        elif kind == "AD_GROUP_CRITERION" and "cpc_bid_micros" in paths and (o.ad_group_criterion.listing_group.type or n.ad_group_criterion.listing_group.type):
+            v = n.ad_group_criterion.listing_group.case_value.product_custom_attribute.value or o.ad_group_criterion.listing_group.case_value.product_custom_attribute.value
+            item = ("入札（商品グループ）", v or "それ以外", _yen(o.ad_group_criterion.cpc_bid_micros), _yen(n.ad_group_criterion.cpc_bid_micros))
+        else:
+            continue
+        def f(v):
+            return "（新規）" if v in (None, 0, 0.0) else (f"{v:g}円" if isinstance(v, float) else str(v))
+        agg[(t, camp, item[0], item[1], f(item[2]), f(item[3]), e.client_type.name)] += 1
+    return [(t, c, k, tg, b, a, n, cl) for (t, c, k, tg, b, a, cl), n in sorted(agg.items())]
 
 
 # ---------- Merchant Center ----------
@@ -180,7 +259,7 @@ def fill_titles(landing, shop):
     return [tuple(l) for l in landing]
 
 
-def save(days_from, days_to, camp, terms, shop, status, iss, today, landing=()):
+def save(days_from, days_to, camp, terms, shop, status, iss, today, landing=(), settings=(), changes=()):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     db = sqlite3.connect(OUT)
     db.executescript(SCHEMA)
@@ -194,10 +273,13 @@ def save(days_from, days_to, camp, terms, shop, status, iss, today, landing=()):
     db.executemany("INSERT INTO ads_search_terms_daily VALUES (?,?,?,?,?,?,?)", terms)
     db.executemany("INSERT INTO shopping_products_daily VALUES (?,?,?,?,?,?,?,?,?)", shop)
     db.execute("INSERT OR REPLACE INTO mc_status_daily VALUES (?,?,?,?,?,?)", (today, *status))
+    db.execute("DELETE FROM ads_settings_daily WHERE date = ?", (today,))
+    db.executemany("INSERT INTO ads_settings_daily VALUES (?,?,?,?,?,?,?)", settings)
+    db.executemany("INSERT OR REPLACE INTO ads_changes VALUES (?,?,?,?,?,?,?,?)", changes)
     db.execute("DELETE FROM mc_issues_daily WHERE date = ?", (today,))
     db.executemany("INSERT INTO mc_issues_daily VALUES (?,?,?)", [(today, k, v) for k, v in iss.items()])
     db.execute("INSERT INTO updates VALUES (?,?,?,?)", (dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), days_from, days_to,
-               f"campaign {len(camp)} / terms {len(terms)} / shopping {len(shop)} / landing {len(landing)}"))
+               f"campaign {len(camp)} / terms {len(terms)} / shopping {len(shop)} / landing {len(landing)} / settings {len(settings)} / changes {len(changes)}"))
     db.commit()
     ok = db.execute("PRAGMA integrity_check").fetchone()[0]
     db.execute("VACUUM")
@@ -234,9 +316,10 @@ def main():
     camp, terms, ads_shop, landing = ads_rows(days_from, days_to)
     free_shop, status, iss = mc_rows(days_from, days_to)
     landing = fill_titles(landing, ads_shop + free_shop)
-    save(days_from, days_to, camp, terms, ads_shop + free_shop, status, iss, today, landing)
+    settings, changes = ads_settings(today), ads_changes()
+    save(days_from, days_to, camp, terms, ads_shop + free_shop, status, iss, today, landing, settings, changes)
     summary = {"from": days_from, "to": days_to, "campaign_rows": len(camp), "search_terms": len(terms),
-               "shopping_ads_rows": len(ads_shop), "shopping_free_rows": len(free_shop), "search_landing_rows": len(landing),
+               "shopping_ads_rows": len(ads_shop), "shopping_free_rows": len(free_shop), "search_landing_rows": len(landing), "settings": len(settings), "changes": len(changes),
                "mc": dict(zip(["total", "eligible", "disapproved", "pending", "account_issues"], status))}
     if not a.no_upload:
         upload()
