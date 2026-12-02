@@ -4,7 +4,8 @@
   /usr/bin/python3 collectors/xdirect_ads.py [--days 14] [--no-upload]
 
 読むだけ（Google 広告 API・Merchant API とも、取得しかしない）。
-  - Google 広告: キャンペーン別・日別、検索語句、ショッピング広告の商品別（費用つき）
+  - Google 広告: キャンペーン別・日別、検索語句、ショッピング広告の商品別（費用つき）、
+    検索広告の着地ページ別（費用つき。商品ページなら商品ID。2026-12-02 から）
   - Merchant Center: 商品別の無料リスティングのクリック（marketing_method=ORGANIC）、
     掲載の状態（承認・不承認の点数と理由。実行した日の写し）
 直近 --days 日（既定 14 日。注文の計上は後から変わるので毎回取り直す）を消して入れ直す。初回は --days 90 で。
@@ -15,7 +16,7 @@
   MC_OAUTH_JSON（既定 ~/.config/kurage-mc-oauth.json）と googleads/client_secret_*.json
   heteml の SSH は aixec/.env の HETEML_SSH_*。
 """
-import argparse, collections, datetime as dt, glob, json, os, sqlite3, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import argparse, collections, re, datetime as dt, glob, json, os, sqlite3, subprocess, sys, urllib.error, urllib.parse, urllib.request
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -43,6 +44,10 @@ CREATE TABLE IF NOT EXISTS shopping_products_daily (
   date TEXT, kind TEXT, offer_id TEXT, title TEXT,
   impressions INTEGER, clicks INTEGER, cost_yen REAL, conversions REAL, conv_value_yen REAL);
 CREATE INDEX IF NOT EXISTS ix_shop_date ON shopping_products_daily(date, kind);
+CREATE TABLE IF NOT EXISTS ads_landing_daily (
+  date TEXT, campaign TEXT, channel TEXT, url TEXT, offer_id TEXT, title TEXT,
+  impressions INTEGER, clicks INTEGER, cost_yen REAL, conversions REAL, conv_value_yen REAL);
+CREATE INDEX IF NOT EXISTS ix_landing_date ON ads_landing_daily(date);
 CREATE TABLE IF NOT EXISTS mc_status_daily (
   date TEXT PRIMARY KEY, total INTEGER, eligible INTEGER, disapproved INTEGER, pending INTEGER, account_issues INTEGER);
 CREATE TABLE IF NOT EXISTS mc_issues_daily (
@@ -84,7 +89,21 @@ def ads_rows(days_from, days_to):
         p[0] = p[0] or r.segments.product_title
         p[1] += m.impressions; p[2] += m.clicks; p[3] += m.cost_micros / 1e6; p[4] += m.conversions; p[5] += m.conversions_value
     shop = [(d, "広告", oid, p[0], p[1], p[2], round(p[3], 2), p[4], p[5]) for (d, oid), p in prods.items()]
-    return camp, terms, shop
+    # 検索広告（文字の広告）の着地ページ別。ショッピングの商品別の数字には入らないので別にためる（2026-12-02
+    # ユーザー「キャンペーン別に広告単価57円があるのに、クリックの多い商品にはそんな広告費がない」）
+    land = collections.defaultdict(lambda: [0, 0, 0.0, 0.0, 0.0])
+    for r in ga.search(customer_id=ADS_CID, query=f"""
+        SELECT segments.date, campaign.name, campaign.advertising_channel_type, landing_page_view.unexpanded_final_url,
+               metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value
+        FROM landing_page_view WHERE {rng} AND campaign.advertising_channel_type = 'SEARCH' AND metrics.impressions > 0"""):
+        m = r.metrics
+        l = land[(r.segments.date, r.campaign.name, r.campaign.advertising_channel_type.name, r.landing_page_view.unexpanded_final_url)]
+        l[0] += m.impressions; l[1] += m.clicks; l[2] += m.cost_micros / 1e6; l[3] += m.conversions; l[4] += m.conversions_value
+    landing = []
+    for (d, c, ch, url), l in land.items():
+        mm = re.search(r"/product/(\d+)", url or "")
+        landing.append([d, c, ch, url, mm.group(1) if mm else None, None, l[0], l[1], round(l[2], 2), l[3], l[4]])
+    return camp, terms, shop, landing
 
 
 # ---------- Merchant Center ----------
@@ -146,7 +165,22 @@ def mc_rows(days_from, days_to):
 
 
 # ---------- 保存と配置 ----------
-def save(days_from, days_to, camp, terms, shop, status, iss, today):
+def fill_titles(landing, shop):
+    """着地ページの商品の名前を、ショッピングの数字（今回分）と Merchant Center の商品から入れる"""
+    t = {oid: title for _, _, oid, title, *_ in shop if title}
+    need = sorted({l[4] for l in landing if l[4] and l[4] not in t})
+    if need:
+        _, report = mc_session()
+        for i in range(0, len(need), 200):
+            q = "SELECT id, offer_id, title FROM product_view WHERE offer_id IN (" + ",".join(f"'{x}'" for x in need[i:i + 200]) + ")"
+            for p in report(q):
+                t.setdefault(p.get("offerId"), p.get("title"))
+    for l in landing:
+        l[5] = t.get(l[4])
+    return [tuple(l) for l in landing]
+
+
+def save(days_from, days_to, camp, terms, shop, status, iss, today, landing=()):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     db = sqlite3.connect(OUT)
     db.executescript(SCHEMA)
@@ -154,6 +188,8 @@ def save(days_from, days_to, camp, terms, shop, status, iss, today):
     db.execute("DELETE FROM ads_campaign_daily WHERE date BETWEEN ? AND ?", w)
     db.execute("DELETE FROM ads_search_terms_daily WHERE date BETWEEN ? AND ?", w)
     db.execute("DELETE FROM shopping_products_daily WHERE date BETWEEN ? AND ?", w)
+    db.execute("DELETE FROM ads_landing_daily WHERE date BETWEEN ? AND ?", w)
+    db.executemany("INSERT INTO ads_landing_daily VALUES (?,?,?,?,?,?,?,?,?,?,?)", landing)
     db.executemany("INSERT INTO ads_campaign_daily VALUES (?,?,?,?,?,?,?,?,?,?)", camp)
     db.executemany("INSERT INTO ads_search_terms_daily VALUES (?,?,?,?,?,?,?)", terms)
     db.executemany("INSERT INTO shopping_products_daily VALUES (?,?,?,?,?,?,?,?,?)", shop)
@@ -161,7 +197,7 @@ def save(days_from, days_to, camp, terms, shop, status, iss, today):
     db.execute("DELETE FROM mc_issues_daily WHERE date = ?", (today,))
     db.executemany("INSERT INTO mc_issues_daily VALUES (?,?,?)", [(today, k, v) for k, v in iss.items()])
     db.execute("INSERT INTO updates VALUES (?,?,?,?)", (dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), days_from, days_to,
-               f"campaign {len(camp)} / terms {len(terms)} / shopping {len(shop)}"))
+               f"campaign {len(camp)} / terms {len(terms)} / shopping {len(shop)} / landing {len(landing)}"))
     db.commit()
     ok = db.execute("PRAGMA integrity_check").fetchone()[0]
     db.execute("VACUUM")
@@ -195,11 +231,12 @@ def main():
     today = now.strftime("%Y-%m-%d")
     days_to = (now - dt.timedelta(days=1)).strftime("%Y-%m-%d")
     days_from = (now - dt.timedelta(days=a.days)).strftime("%Y-%m-%d")
-    camp, terms, ads_shop = ads_rows(days_from, days_to)
+    camp, terms, ads_shop, landing = ads_rows(days_from, days_to)
     free_shop, status, iss = mc_rows(days_from, days_to)
-    save(days_from, days_to, camp, terms, ads_shop + free_shop, status, iss, today)
+    landing = fill_titles(landing, ads_shop + free_shop)
+    save(days_from, days_to, camp, terms, ads_shop + free_shop, status, iss, today, landing)
     summary = {"from": days_from, "to": days_to, "campaign_rows": len(camp), "search_terms": len(terms),
-               "shopping_ads_rows": len(ads_shop), "shopping_free_rows": len(free_shop),
+               "shopping_ads_rows": len(ads_shop), "shopping_free_rows": len(free_shop), "search_landing_rows": len(landing),
                "mc": dict(zip(["total", "eligible", "disapproved", "pending", "account_issues"], status))}
     if not a.no_upload:
         upload()

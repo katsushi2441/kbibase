@@ -1,0 +1,14 @@
+{
+ "q": [
+  {
+   "id": 11,
+   "title": "クリックの多い商品（無料・ショッピング広告・検索広告・期間）",
+   "sql": "WITH s AS (\n  SELECT offer_id, title, CASE WHEN kind = '無料' THEN clicks ELSE 0 END AS f, CASE WHEN kind = '広告' THEN clicks ELSE 0 END AS a, 0 AS sa, cost_yen, conversions\n  FROM shopping_products_daily WHERE date >= date({{from}}) AND date < date({{to}})\n  UNION ALL\n  SELECT offer_id, title, 0, 0, clicks, cost_yen, conversions\n  FROM ads_landing_daily WHERE offer_id IS NOT NULL AND date >= date({{from}}) AND date < date({{to}}))\nSELECT offer_id AS 商品ID, MAX(title) AS 商品名,\n  SUM(f) AS 無料のクリック, SUM(a) AS ショッピング広告のクリック, SUM(sa) AS 検索広告のクリック,\n  ROUND(SUM(cost_yen) * 1.1) AS 広告費（税込）, SUM(conversions) AS 注文\nFROM s GROUP BY offer_id HAVING SUM(f + a + sa) > 0\nORDER BY SUM(f + a + sa) DESC, 広告費（税込） DESC LIMIT 30",
+   "description": "Google でクリックの多い商品30点。ショッピングの無料の掲載とショッピング広告、検索広告（文字の広告で商品ページに着地したもの・2026-11-18 から）のクリック、広告費（ショッピング広告と検索広告の合計・税込）、注文。"
+  }
+ ],
+ "s": {},
+ "m": [],
+ "rename": {},
+ "verify": "小嶋（12/2「２やって」で検索広告の列を足した・Claude が代わりに記録）"
+}

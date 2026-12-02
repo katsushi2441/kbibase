@@ -14,9 +14,9 @@ use App\Models\Metric;
 $src = DataSource::updateOrCreate(['name' => 'X-Direct（広告・Googleショッピング）'], [
     'driver' => 'sqlite',
     'database' => getenv('HOME').'/kbibase_data/xdirect_ads.sqlite',
-    'allowed_tables' => ['ads_campaign_daily', 'ads_search_terms_daily', 'shopping_products_daily', 'mc_status_daily', 'mc_issues_daily', 'updates'],
+    'allowed_tables' => ['ads_campaign_daily', 'ads_search_terms_daily', 'shopping_products_daily', 'ads_landing_daily', 'mc_status_daily', 'mc_issues_daily', 'updates'],
     'denied_columns' => [],
-    'note' => 'Google 広告（X-Direct 1347864429）と Merchant Center（8694054）から毎朝取り込む数字。日付（date）は日本時間の YYYY-MM-DD（どちらもアカウントの時間帯が Asia/Tokyo）。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。税込・税抜: cost_yen（広告費）は税抜（Google 広告の請求の数字）。税込は cost_yen * 1.1。conv_value_yen（売上）は税込（広告は注文の計測タグが受注金額（税込）を送る。無料の掲載は Google が商品の価格（税込）で数える）。受注金額や売上と比べるときは広告費を税込（cost_yen * 1.1）にし、列名に（税込）（税抜）を書く。直近14日は毎朝取り直す（注文の計上が後から変わるため）。mc_status_daily・mc_issues_daily は取り込んだ日（日本時間）の写し。updates に取り込みの記録。',
+    'note' => 'Google 広告（X-Direct 1347864429）と Merchant Center（8694054）から毎朝取り込む数字。日付（date）は日本時間の YYYY-MM-DD（どちらもアカウントの時間帯が Asia/Tokyo）。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。税込・税抜: cost_yen（広告費）は税抜（Google 広告の請求の数字）。税込は cost_yen * 1.1。conv_value_yen（売上）は税込（広告は注文の計測タグが受注金額（税込）を送る。無料の掲載は Google が商品の価格（税込）で数える）。受注金額や売上と比べるときは広告費を税込（cost_yen * 1.1）にし、列名に（税込）（税抜）を書く。直近14日は毎朝取り直す（注文の計上が後から変わるため）。shopping_products_daily はショッピング（無料の掲載とショッピング広告）の商品ごとの数字で、検索広告（文字の広告）は入らない。検索広告は ads_landing_daily に着地ページごと（url・商品ページなら offer_id と title）にある（2026-12-02 から）。商品ごとの広告費は、両方を足して見る。mc_status_daily・mc_issues_daily は取り込んだ日（日本時間）の写し。updates に取り込みの記録。',
     'enabled' => true,
 ]);
 
