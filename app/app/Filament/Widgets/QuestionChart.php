@@ -43,7 +43,7 @@ class QuestionChart extends ChartWidget
             return null;
         }
         $r = $this->result();
-        return ! empty($r['error']) ? '実行できませんでした：'.$r['error'] : ($r['period']['label'] ?? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点');
+        return ! empty($r['error']) ? '実行できませんでした：'.$r['error'] : implode('・', array_filter([$r['period']['label'] ?? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点', $q->importedLabel()]));
     }
 
     protected function getType(): string

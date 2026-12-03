@@ -27,6 +27,6 @@ class QuestionTable extends Widget
         $q = Question::find($this->questionId);
         $r = $q?->resultFor($this->pageFilters);
         return ['q' => $q, 'html' => $q ? QuestionInfolist::resultHtml($q, $r) : '',
-            'sub' => $r['period']['label'] ?? ($q ? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点' : null)];
+            'sub' => $q ? implode('・', array_filter([$r['period']['label'] ?? '確認済み・'.optional($q->last_run_at)->format('m-d H:i').' 時点', $q->importedLabel()])) : null];
     }
 }

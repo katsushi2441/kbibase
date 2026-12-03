@@ -30,7 +30,7 @@ class QuestionStat extends StatsOverviewWidget
         $row = $r['rows'][0] ?? [];
         $v = $row ? end($row) : null;
         $label = is_numeric($v) ? number_format((float) $v) : (string) ($v ?? '—');
-        return [Stat::make($q->title, $label)->description(! empty($r['error']) ? '実行できませんでした' : ($r['period']['label'] ?? '確認済み・'.($r['ran_at'] ?? optional($q->last_run_at)->format('m-d H:i')).' 時点'))];
+        return [Stat::make($q->title, $label)->description(! empty($r['error']) ? '実行できませんでした' : implode('・', array_filter([$r['period']['label'] ?? '確認済み・'.($r['ran_at'] ?? optional($q->last_run_at)->format('m-d H:i')).' 時点', $q->importedLabel()])))];
     }
 
     protected function getColumns(): int

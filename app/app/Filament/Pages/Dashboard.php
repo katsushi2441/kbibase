@@ -82,51 +82,15 @@ class Dashboard extends BaseDashboard
     }
 
     /** 出せる集計が無いときの案内。 */
-    public function getSubheading(): string|\Illuminate\Contracts\Support\Htmlable|null
+    public function getSubheading(): ?string
     {
         $n = Question::where('status', 'verified')->where('on_dashboard', true)->count();
         if ($n > 0) {
-            return $this->freshness();
+            return null;   // 取り込んだ日時は各ボードのタイトルの下に出す（2026-12-03 ユーザー「一番上に書く意味ない」）
         }
         $wait = Question::where('status', 'pending')->count();
         return 'ダッシュボードに出せる集計がまだありません。「保存した集計」で中身を確かめて「確認済みにする」を押し、「ダッシュボードに出す」に印を付けてください。'
             .($wait ? "（確認待ち {$wait} 件）" : '');
-    }
-
-    /**
-     * 取り込んだ日時（2026-12-03 ユーザー「取り込んだ日時が画面でわかるようにして」）。
-     * つなぎ先ごとに、取り込みの記録（updates 表）の最後の時刻を出す。updates の無いつなぎ先は本番を直接読むので「その場の最新」。
-     * Bing ショッピングは広告と同じファイルに記録するので、note が bing で始まる行で分ける。
-     */
-    private function freshness(): ?\Illuminate\Support\HtmlString
-    {
-        $fmt = fn (?string $t) => $t ? date('n/j H:i', strtotime($t)) : 'まだ';
-        $parts = [];
-        foreach (\App\Models\DataSource::where('enabled', true)->orderBy('id')->get() as $src) {
-            $name = preg_replace('/（.*?）/u', '', (string) $src->name) ?: (string) $src->name;
-            if (! in_array('updates', array_map('strtolower', (array) $src->allowed_tables), true)) {
-                $parts[] = "{$src->name}：その場の最新";
-                continue;
-            }
-            try {
-                $r = (new \App\Services\ReadOnlyQuery($src))->run(
-                    "SELECT MAX(CASE WHEN note LIKE 'bing%' THEN NULL ELSE updated_at END) AS main, MAX(CASE WHEN note LIKE 'bing%' THEN updated_at END) AS bing FROM updates", 1, 10);
-                $row = $r['rows'][0] ?? [];
-                $txt = "{$src->name}：".$fmt($row['main'] ?? null).' に取り込み';
-                if (! empty($row['bing'])) {
-                    $txt .= '（Bing ショッピングは '.$fmt($row['bing']).'）';
-                }
-                $parts[] = $txt;
-            } catch (\Throwable $e) {
-                $parts[] = "{$src->name}：取り込みの日時を読めません";
-            }
-        }
-        if (! $parts) {
-            return null;
-        }
-        // 1行に1つのつなぎ先。広告と来た人は kdeck が毎時取り込む（2026-12-03 から）
-        return new \Illuminate\Support\HtmlString('<span style="font-size:13px;line-height:1.7">取り込んだ日時（広告・来た人は毎時に取り込み）<br>'
-            .implode('<br>', array_map(fn ($p) => '・'.e($p), $parts)).'</span>');
     }
 
     public function getColumns(): int|array

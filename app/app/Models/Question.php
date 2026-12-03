@@ -36,6 +36,36 @@ class Question extends Model
         return $this->belongsTo(DataSource::class);
     }
 
+    /**
+     * この集計のデータを取り込んだ日時（2026-12-03 ユーザー「各ボードのタイトルの下に取り込んだ日時書いて」）。
+     * つなぎ先に取り込みの記録（updates 表）が無ければ本番を直接読むので「データはその場の最新」。
+     * Bing ショッピングは広告と同じ記録に入るので、SQL が bing_ の表を読む集計は Bing の行の時刻を出す。
+     */
+    public function importedLabel(): ?string
+    {
+        static $cache = [];
+        $src = $this->dataSource;
+        if (! $src) {
+            return null;
+        }
+        if (! in_array('updates', array_map('strtolower', (array) $src->allowed_tables), true)) {
+            return 'データはその場の最新';
+        }
+        $bing = (bool) preg_match('/\bbing_/i', (string) $this->sql);
+        $key = $src->id.($bing ? 'b' : 'm');
+        if (! array_key_exists($key, $cache)) {
+            try {
+                $r = (new \App\Services\ReadOnlyQuery($src))->run(
+                    "SELECT MAX(updated_at) AS t FROM updates WHERE note ".($bing ? '' : 'NOT ')."LIKE 'bing%'", 1, 10);
+                $t = $r['rows'][0]['t'] ?? null;
+                $cache[$key] = $t ? 'データの取り込み '.date('n/j H:i', strtotime($t)) : 'データの取り込み まだ';
+            } catch (\Throwable $e) {
+                $cache[$key] = null;
+            }
+        }
+        return $cache[$key];
+    }
+
     /** 使った数字の定義（Metric）。 */
     public function metrics()
     {
