@@ -93,9 +93,9 @@ class QuestionTable extends Widget
                 if ($c === '日付' && ! $first) {
                     $v = '';
                 }
-                $num = $c !== '日付' && is_numeric($v);
+                $num = $c !== '日付' && \App\Support\Cell::isNumber((string) $c, $v);
                 $h .= '<td style="padding:6px 10px;border-bottom:1px solid #f3f4f6;'.($num ? 'text-align:right;font-variant-numeric:tabular-nums' : '').($c === '日付' ? 'white-space:nowrap;font-weight:600' : '').'">'
-                    .e($num ? number_format((float) $v, (floor((float) $v) == (float) $v) ? 0 : 2) : $v).'</td>';
+                    .e($num ? \App\Support\Cell::text((string) $c, $v) : $v).'</td>';
             }
             $h .= '</tr>';
         }

@@ -65,8 +65,8 @@ class ReportMailer
             $h .= '<tr>';
             foreach ($cols as $c) {
                 $v = $row[$c] ?? '';
-                $num = is_numeric($v);
-                $h .= '<td style="'.$td.($num ? ';text-align:right' : '').'">'.e($num ? number_format((float) $v, floor((float) $v) == (float) $v ? 0 : 2) : $v).'</td>';
+                $num = \App\Support\Cell::isNumber((string) $c, $v);
+                $h .= '<td style="'.$td.($num ? ';text-align:right' : '').'">'.e($num ? \App\Support\Cell::text((string) $c, $v) : $v).'</td>';
             }
             $h .= '</tr>';
         }
