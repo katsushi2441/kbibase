@@ -311,7 +311,9 @@ def main():
     a = ap.parse_args()
     now = dt.datetime.now(JST)
     today = now.strftime("%Y-%m-%d")
-    days_to = (now - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+    # 今日の分も入れる（途中までの数字。取り込むたびに入れ直す）。2026-12-03 ユーザー「最新のデータになるのはいつ？」で、
+    # 期間「今日」の広告が常に空だったため（それまでは昨日まで）。
+    days_to = today
     days_from = (now - dt.timedelta(days=a.days)).strftime("%Y-%m-%d")
     camp, terms, ads_shop, landing = ads_rows(days_from, days_to)
     free_shop, status, iss = mc_rows(days_from, days_to)
