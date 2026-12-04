@@ -106,6 +106,32 @@ def env():
 
 
 # ---------- アクセスの記録 ----------
+KAPP_SPAM = set()   # kappstore の注文のうち、スパム判定が付いた注文の番号（注文に数えない）
+
+
+def fetch_kapp_spam(e):
+    """kappstore の注文の台帳（kapp_data/orders.json）から、スパム判定の注文の番号だけを読む（台帳は保存しない）。"""
+    r = subprocess.run(["curl", "-sS", "--retry", "2", "-u", f"{e['FTP_USER']}:{e['FTP_PASS']}",
+                        f"ftp://{e['FTP_HOST']}{SITES['kappstore']['remote']}/kapp_data/orders.json"], capture_output=True, text=True)
+    try:
+        o = json.loads(r.stdout).get("orders", [])
+        o = o.values() if isinstance(o, dict) else o
+        return {str(x.get("id")) for x in o if x.get("spam")}
+    except Exception:
+        return set()
+
+
+def kapp_ordered(urls):
+    """kappstore で注文を終えたか。注文を受け付けた画面（order.php?order=…&placed=1。銀行振込・PayPal の入金待ちも含む）か
+    支払いの完了（paid=1）を開いた人。スパム判定の注文は数えない（2026-12-04 ユーザー「未入金でも注文にいれないと、銀行振込だと注文にならない」）。"""
+    for u in urls:
+        if "placed=1" in u or "paid=1" in u:
+            m = re.search(r"[?&]order=([0-9a-f]+)", u)
+            if not (m and m.group(1) in KAPP_SPAM):
+                return 1
+    return 0
+
+
 def fetch_logs(site, months, e):
     d = os.path.join(LOGDIR, site)
     os.makedirs(d, exist_ok=True)
@@ -253,7 +279,7 @@ def visitors(site, paths, day_from, day_to):
             order = int(any(x.startswith(("/cart/complete", "/phone/cart/complete")) for x in paths_))
         else:
             cart = int(any(x.startswith("/order.php") for x in paths_))
-            order = int(any("paid=1" in u for _, u, _, _ in hs))
+            order = kapp_ordered([u for _, u, _, _ in hs])
         ch, det = channel(url, ref, hosts)
         cm = DESKTOP_CHROME.search(ua) if not MOBILE_UA.search(ua) else None
         if cm and not cart and not order:
@@ -464,6 +490,8 @@ def main():
     hourly, cover = [], {}
     summary = {"from": day_from, "to": day_to}
     for site in SITES:
+        if site == "kappstore":
+            KAPP_SPAM.update(fetch_kapp_spam(e))
         paths = fetch_logs(site, months, e)
         v, x = visitors(site, paths, day_from, day_to)
         vis += v; excl += x

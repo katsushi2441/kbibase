@@ -30,7 +30,7 @@ $defs = [
         'visitors_daily.date', 'SELECT channel, COUNT(*) AS people FROM visitors_daily GROUP BY channel'],
     ['カートまで進んだ人', '人', 'exdirect.net はカート（/cart）を開いた人、kappstore は注文の画面（order.php）を開いた人（reached_cart = 1）。',
         'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE reached_cart = 1'],
-    ['注文を終えた人', '人', 'exdirect.net は注文完了の画面（/cart/complete）まで進んだ人（reached_order = 1）。kappstore は支払いの完了（order.php?paid=1）を開いた人。11/16〜29 の exdirect.net は12人で、同じ期間の受注13件とほぼ合う（1人が2件注文した日がある）。',
+    ['注文を終えた人', '人', 'exdirect.net は注文完了の画面（/cart/complete）まで進んだ人（reached_order = 1）。kappstore は注文を受け付けた画面（order.php?…placed=1。銀行振込・PayPal の入金待ちも含む）か支払いの完了（paid=1）を開いた人で、スパム判定が付いた注文は数えない。11/16〜29 の exdirect.net は12人で、同じ期間の受注13件とほぼ合う（1人が2件注文した日がある）。',
         'visitors_daily.date', 'SELECT COUNT(*) AS people FROM visitors_daily WHERE reached_order = 1'],
     ['Search Console のクリック', '回', 'Google のふつうの検索（search_type=検索）と画像検索（画像検索）で、結果からサイトへのクリック（gsc_daily.clicks）。ショッピングタブの無料の掲載とショッピング広告は入らない。日付は Search Console の区切り（アメリカ太平洋時間）で、日本時間より17時間遅れて切り替わる。直近の日は確定前の速報値で、2〜3日で確定する。',
         'gsc_daily.date', "SELECT SUM(clicks) AS clicks FROM gsc_daily WHERE search_type = '検索'"],
