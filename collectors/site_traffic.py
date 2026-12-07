@@ -388,6 +388,18 @@ def gsc_rows(site, day_from, day_to):
                 int(r["clicks"]), int(r["impressions"]), round(r["position"], 1))
                for r in q({**base, "dimensions": ["date", "query", "page"]})
                if r["clicks"] > 0 or r["impressions"] >= 10]
+    if site == "kappstore":
+        # 2日シリーズ（/ai-2days…）は始めたばかりで表示が少ないので、表示1回の語句も確定前の日も全部残す（2026-12-07）
+        seen = {(x[0], x[2], x[3]): i for i, x in enumerate(queries)}
+        for r in q({**base, "dataState": "all", "dimensions": ["date", "query", "page"], "dimensionFilterGroups": [
+                {"filters": [{"dimension": "page", "operator": "contains", "expression": "/ai-2days"}]}]}):
+            row = (r["keys"][0], site, r["keys"][1], re.sub(r"^https?://[^/]+", "", r["keys"][2]) or "/",
+                   int(r["clicks"]), int(r["impressions"]), round(r["position"], 1))
+            k = (row[0], row[2], row[3])
+            if k in seen:
+                queries[seen[k]] = row
+            else:
+                seen[k] = len(queries); queries.append(row)
     return daily, appear, queries
 
 
