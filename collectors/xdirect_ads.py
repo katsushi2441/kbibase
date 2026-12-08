@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """X-Direct の広告と Google ショッピング（無料・広告）の数字を SQLite にためて、Kurage BI Base のつなぎ先に置く。
 
-  /usr/bin/python3 collectors/xdirect_ads.py [--days 14] [--no-upload]
+  /usr/bin/python3 collectors/xdirect_ads.py [--days 35] [--no-upload]
 
 読むだけ（Google 広告 API・Merchant API とも、取得しかしない）。
   - Google 広告: キャンペーン別・日別、検索語句、ショッピング広告の商品別（費用つき）、
     検索広告の着地ページ別（費用つき。商品ページなら商品ID。2026-12-02 から）
   - Merchant Center: 商品別の無料リスティングのクリック（marketing_method=ORGANIC）、
     掲載の状態（承認・不承認の点数と理由。実行した日の写し）
-直近 --days 日（既定 14 日。注文の計上は後から変わるので毎回取り直す）を消して入れ直す。初回は --days 90 で。
+直近 --days 日（既定 35 日。成果はクリックした日に計上され、クリックから30日後の注文まで数えるので、その幅を毎回取り直す。14日だった頃は 12/2 の成果が入らなかった）を消して入れ直す。初回は --days 90 で。
 ためたファイルは outputs/xdirect_ads.sqlite。heteml の ~/kbibase_data/xdirect_ads.sqlite へ .new で送ってから名前を付け替える。
 
 認証は手元のファイルだけを読む（このリポジトリには入れない）:
@@ -306,7 +306,7 @@ def upload():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--days", type=int, default=35)
     ap.add_argument("--no-upload", action="store_true")
     a = ap.parse_args()
     now = dt.datetime.now(JST)
