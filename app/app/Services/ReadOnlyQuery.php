@@ -32,7 +32,7 @@ class ReadOnlyQuery
         if (! is_file($this->source->database)) {
             throw new RuntimeException('データベースのファイルが見つかりません');
         }
-        // PHP 8.5 から定数の場所が Pdo\Sqlite に移った。heteml（8.3）と手元（8.5）の両方で動くように選ぶ
+        // PHP 8.5 から定数の場所が Pdo\Sqlite に移った。PHP 8.3 と 8.5の両方で動くように選ぶ
         $flagKey = class_exists(\Pdo\Sqlite::class) ? \Pdo\Sqlite::ATTR_OPEN_FLAGS : PDO::SQLITE_ATTR_OPEN_FLAGS;
         $readonly = class_exists(\Pdo\Sqlite::class) ? \Pdo\Sqlite::OPEN_READONLY : PDO::SQLITE_OPEN_READONLY;
         $pdo = new PDO('sqlite:'.$this->source->database, null, null, [

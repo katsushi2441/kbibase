@@ -27,7 +27,7 @@ class QuestionForm
                 Select::make('metric_ids')->label('使った数字の定義')->multiple()
                     ->options(fn () => Metric::orderBy('id')->pluck('name', 'id')->all())->columnSpanFull(),
                 Textarea::make('description')->label('何を見るための集計か')->rows(2)->columnSpanFull(),
-                // SQL は画面のフォームに載せない。heteml の WAF は、送る中身に SQL があると 403 で止めるため、
+                // SQL は画面のフォームに載せない。レンタルサーバーの WAF は、送る中身に SQL があると 403 で止めるため、
                 // SQL を含むフォームはどの欄を直しても保存できなくなる。SQL を作る・変えるのは AI（MCP・SSH 経由）の役目。
                 TextEntry::make('sql_view')->label('SQL（読むだけ）')->columnSpanFull()
                     ->state(fn (?Question $record) => new HtmlString('<pre style="white-space:pre-wrap;font-size:12.5px;background:#111827;color:#d1fae5;border-radius:8px;padding:10px 12px;margin:0">'.e((string) $record?->sql).'</pre>'))

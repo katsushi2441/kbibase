@@ -12,7 +12,7 @@ class ListQuestions extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        // 集計は AI が作る（MCP の save_question）。画面から SQL を送ると heteml の WAF に止められるため、ここでは作らない
+        // 集計は AI が作る（MCP の save_question）。画面から SQL を送ると レンタルサーバーの WAF に止められるため、ここでは作らない
         return [];
     }
 }

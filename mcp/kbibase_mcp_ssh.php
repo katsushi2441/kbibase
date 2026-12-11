@@ -1,23 +1,23 @@
 <?php
 /**
- * Kurage BI Base — MCP（stdio）。heteml に SSH で入って Kurage BI Base を呼ぶ（2026-11-28）
+ * Kurage BI Base — MCP（stdio）。サーバーに SSH で入って Kurage BI Base を呼ぶ
  *
  * なぜ SSH か:
- *   heteml の WAF は、HTTP の本文に SQL があると攻撃と見なして 403 で止める。BI は SQL を送るのが仕事なので、
- *   HTTP の入口（/kbibase/mcp）では集計できない。当社が heteml を管理するのと同じ SSH で、
+ *   レンタルサーバーの WAF は、HTTP の本文に SQL があると攻撃と見なして 403 で止める。BI は SQL を送るのが仕事なので、
+ *   HTTP の入口（/kbibase/mcp）では集計できない。SSH で、
  *   サーバーの上のコマンド（php artisan kbibase:mcp-call）を直接呼ぶ。
  *
  * 登録（Claude Code）:
- *   claude mcp add kbibase -s user -- php /home/kojima/work/kbibase/mcp/kbibase_mcp_ssh.php
+ *   claude mcp add kbibase -s user -- php /path/to/mcp/kbibase_mcp_ssh.php
  *
- * SSH の接続先とパスワードは aixec/.env（HETEML_SSH_HOST・PORT・USER・PASS）から読む。Claude Code の設定には書かない。
+ * SSH の接続先とパスワードは KBIBASE_ENV_FILE のファイル（HETEML_SSH_HOST・PORT・USER・PASS）から読む。Claude Code の設定には書かない。
  * 1回目の呼び出しで SSH の接続を作り、10分間は使い回す（ControlMaster）。2回目からは速い。
  *
  * プロトコル: MCP stdio（JSON-RPC 2.0・1行1メッセージ）。
  */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
-$envFile = getenv('KBIBASE_ENV_FILE') ?: '/home/kojima/work/aixec/.env';
+$envFile = getenv('KBIBASE_ENV_FILE') ?: (getenv('HOME') . '/.kbibase-ssh.env');
 $env = [];
 foreach (@file($envFile, FILE_IGNORE_NEW_LINES) ?: [] as $l) {
     if (preg_match('/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/', $l, $m)) { $env[$m[1]] = trim($m[2], " \t\"'"); }
@@ -25,13 +25,13 @@ foreach (@file($envFile, FILE_IGNORE_NEW_LINES) ?: [] as $l) {
 $host = $env['HETEML_SSH_HOST'] ?? ''; $port = $env['HETEML_SSH_PORT'] ?? '22';
 $user = $env['HETEML_SSH_USER'] ?? ''; $pass = $env['HETEML_SSH_PASS'] ?? '';
 $app = getenv('KBIBASE_APP_DIR') ?: '~/kbibase_app';
-$php = getenv('KBIBASE_PHP') ?: '/home/users/1/exbridge/bin/php';
+$php = getenv('KBIBASE_PHP') ?: 'php';
 $client = getenv('KBIBASE_MCP_CLIENT') ?: 'Claude Code（SSH）';
 $ctl = sys_get_temp_dir() . '/kbibase-ssh-%r@%h-%p';
 
 function out(array $m): void { fwrite(STDOUT, json_encode($m, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"); fflush(STDOUT); }
 
-/** heteml で kbibase:mcp-call を動かし、1行送って1行受け取る。 */
+/** サーバーで kbibase:mcp-call を動かし、1行送って1行受け取る。 */
 function call_remote(string $line): array
 {
     global $host, $port, $user, $pass, $app, $php, $client, $ctl;
@@ -51,7 +51,7 @@ function call_remote(string $line): array
 }
 
 if ($host === '' || $user === '' || $pass === '') {
-    fwrite(STDERR, "aixec/.env に HETEML_SSH_HOST・USER・PASS がありません\n");
+    fwrite(STDERR, "KBIBASE_ENV_FILE のファイル（既定は ~/.kbibase-ssh.env）に HETEML_SSH_HOST・USER・PASS がありません\n");
 }
 while (($line = fgets(STDIN)) !== false) {
     $line = trim($line);

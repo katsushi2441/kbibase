@@ -8,8 +8,8 @@ use Illuminate\Http\Request;
 
 /**
  * MCP の HTTP の入口（JSON-RPC・合言葉で守る）。2026-11-28
- * heteml の WAF は SQL を含む本文を止めるため、SQL を送る道具（run_query・save_question）は HTTP からは使えない。
- * 当社の Claude Code は SSH の入口（php artisan kbibase:mcp-call）を使う。処理は App\Mcp\Server で共通。
+ * レンタルサーバーの WAF は SQL を含む本文を止めるため、SQL を送る道具（run_query・save_question）は HTTP からは使えない。
+ * SQL を扱うときは SSH の入口（php artisan kbibase:mcp-call）を使う。処理は App\Mcp\Server で共通。
  */
 class McpController extends Controller
 {

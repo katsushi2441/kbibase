@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('data_sources', function (Blueprint $table) {
             $table->id();
-            $table->string('name');                          // 画面に出す名前（例: X-Direct の受注）
+            $table->string('name');                          // 画面に出す名前（例: 通販サイトの受注）
             $table->string('driver')->default('sqlite');     // いまは sqlite だけ
             $table->string('database');                      // sqlite のファイルの場所
             $table->json('allowed_tables')->nullable();      // 見てよい表（空なら何も見せない）

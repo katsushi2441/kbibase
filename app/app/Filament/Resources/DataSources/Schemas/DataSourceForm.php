@@ -15,7 +15,7 @@ class DataSourceForm
     {
         return $schema
             ->components([
-                TextInput::make('name')->label('名前')->required()->placeholder('X-Direct の受注・商品'),
+                TextInput::make('name')->label('名前')->required()->placeholder('通販サイトの受注・商品'),
                 Select::make('driver')->label('種類')->options(['sqlite' => 'SQLite'])->default('sqlite')->required(),
                 TextInput::make('database')->label('データベースのファイルの場所')->required()->columnSpanFull()
                     ->helperText('サーバーの上の SQLite のファイル。読むだけで開くので、書き換えられることはありません。'),

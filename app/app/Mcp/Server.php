@@ -8,8 +8,8 @@ use App\Models\McpLog;
  * MCP の処理（JSON-RPC 1通ぶん）。2026-11-28
  * 入口は2つあり、どちらもここを通る:
  *  - HTTP: POST /mcp（McpController。合言葉で守る）
- *  - SSH : php artisan kbibase:mcp-call（手元の mcp/kbibase_mcp_ssh.php が SSH で呼ぶ。heteml の WAF は
- *          SQL を含む HTTP の本文を止めるので、SQL を扱う当社の Claude Code はこちらを使う）
+ *  - SSH : php artisan kbibase:mcp-call（手元の mcp/kbibase_mcp_ssh.php が SSH で呼ぶ。レンタルサーバーの WAF は
+ *          SQL を含む HTTP の本文を止めるので、SQL を扱うときはこちらがおすすめ）
  */
 class Server
 {
