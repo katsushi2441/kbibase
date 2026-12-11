@@ -47,6 +47,7 @@ class DemoSeed extends Command
         $m = $this->metrics($src);
         $this->questions($src, $m);
         $this->sampleAi($src);
+        $this->ads();
         $this->demoUser();
         $this->line(json_encode(['orders' => $n, 'source_id' => $src->id, 'metrics' => count($m), 'questions' => Question::count()], JSON_UNESCAPED_UNICODE));
         return self::SUCCESS;
@@ -222,6 +223,113 @@ class DemoSeed extends Command
         $mid = Metric::where('name', '受注金額（税込）')->value('id');
         $call(4, 'save_question', ['source_id' => $src->id, 'title' => '受付の方法別の受注（Web・電話・FAX・メール）', 'sql' => $sql, 'chart' => 'bar',
             'description' => 'FAX や電話の注文がどれだけ残っているかを見る。', 'metric_ids' => [$mid], 'default_period' => 'last_month']);
+    }
+
+    /**
+     * 架空の広告のデータ（2026-12-11）。くらげ商事の通販の Google 広告・ショッピングの数字を、直近90日ぶん
+     * database/demo_ads.sqlite に作り、つなぎ先・数字の定義・保存した集計を足す。数字はすべて作りもの。
+     */
+    private function ads(): void
+    {
+        $path = database_path('demo_ads.sqlite');
+        @unlink($path.'.new');
+        $db = new PDO('sqlite:'.$path.'.new');
+        $db->exec('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF');
+        $db->exec('CREATE TABLE ads_campaign_daily (date TEXT, campaign TEXT, channel TEXT, impressions INTEGER, clicks INTEGER, cost_yen INTEGER, conversions REAL, conv_value_yen INTEGER)');
+        $db->exec('CREATE TABLE ads_search_terms_daily (date TEXT, campaign TEXT, search_term TEXT, impressions INTEGER, clicks INTEGER, cost_yen INTEGER, conversions REAL)');
+        $db->exec('CREATE TABLE shopping_products_daily (date TEXT, kind TEXT, product TEXT, impressions INTEGER, clicks INTEGER, cost_yen INTEGER, conversions REAL, conv_value_yen INTEGER)');
+        mt_srand(20261211);
+        $today = now('Asia/Tokyo')->startOfDay();
+        // [キャンペーン, 種類, 1日の表示, クリック率%, 1クリックの単価, 注文率%, 1件の売上（税込）]
+        $camps = [
+            ['ショッピング（全商品）', 'ショッピング', 2400, 1.1, 28, 2.2, 14000],
+            ['検索（工具・測定器）', '検索', 900, 4.0, 55, 2.8, 19000],
+            ['検索（安全用品）', '検索', 600, 3.5, 48, 3.2, 16000],
+            ['検索（梱包資材）', '検索', 350, 2.6, 40, 0.6, 9000],
+        ];
+        // [検索語句, キャンペーン, 重み, 注文の出やすさ]
+        $terms = [
+            ['インパクトドライバー 18v 法人', '検索（工具・測定器）', 9, 1.2], ['デジタルノギス 150mm', '検索（工具・測定器）', 7, 1.0],
+            ['レーザー距離計 50m おすすめ', '検索（工具・測定器）', 6, 0.5], ['トルクレンチ 1/2 プリセット', '検索（工具・測定器）', 4, 1.4],
+            ['工具 通販 法人 請求書払い', '検索（工具・測定器）', 5, 0.0], ['フルハーネス 安全帯 新規格', '検索（安全用品）', 8, 1.5],
+            ['ヘルメット 通気孔 まとめ買い', '検索（安全用品）', 5, 1.0], ['安全靴 26cm 樹脂先芯', '検索（安全用品）', 5, 0.7],
+            ['防じんマスク ds2 箱', '検索（安全用品）', 4, 1.1], ['ストレッチフィルム 500mm 安い', '検索（梱包資材）', 6, 0.2],
+            ['段ボール 100サイズ 無地', '検索（梱包資材）', 5, 0.0], ['エアキャップ ロール 業務用', '検索（梱包資材）', 3, 0.3],
+        ];
+        $prods = ['インパクトドライバー 18V' => [8, 1.0], '安全帯 フルハーネス' => [7, 1.3], 'デジタルノギス 150mm' => [6, 1.0], 'レーザー距離計 50m' => [6, 0.4],
+            'ヘルメット 通気孔付き' => [5, 0.9], '安全靴 26cm' => [5, 0.8], 'トルクレンチ 1/2' => [4, 1.2], 'ストレッチフィルム 500mm' => [5, 0.1],
+            '電動ドリル 14.4V' => [4, 0.9], '非接触温度計' => [3, 0.0]];
+        $ic = $db->prepare('INSERT INTO ads_campaign_daily VALUES (?,?,?,?,?,?,?,?)');
+        $it = $db->prepare('INSERT INTO ads_search_terms_daily VALUES (?,?,?,?,?,?,?)');
+        $ip = $db->prepare('INSERT INTO shopping_products_daily VALUES (?,?,?,?,?,?,?,?)');
+        $db->beginTransaction();
+        for ($d = $today->copy()->subDays(89); $d->lte($today); $d->addDay()) {
+            $day = $d->format('Y-m-d');
+            $wk = $d->isWeekend() ? 0.45 : 1.0;
+            $part = $d->eq($today) ? 0.5 : 1.0;   // 今日は途中までの数字
+            foreach ($camps as [$name, $ch, $imp, $ctr, $cpc, $cvr, $val]) {
+                $im = (int) round($imp * $wk * $part * mt_rand(75, 125) / 100);
+                $cl = (int) round($im * $ctr / 100 * mt_rand(80, 120) / 100);
+                $cost = (int) round($cl * $cpc * mt_rand(85, 115) / 100);
+                $cv = 0; for ($k = 0; $k < $cl; $k++) { $cv += mt_rand(1, 1000) <= $cvr * 10 ? 1 : 0; }
+                $ic->execute([$day, $name, $ch, $im, $cl, $cost, $cv, (int) round($cv * $val * mt_rand(70, 130) / 100)]);
+                if ($ch === '検索') {
+                    $mine = array_values(array_filter($terms, fn ($t) => $t[1] === $name));
+                    $sum = array_sum(array_column($mine, 2));
+                    foreach ($mine as [$term, , $w, $ease]) {
+                        $tc = (int) round($cl * $w / $sum * mt_rand(70, 130) / 100);
+                        $tcv = 0; for ($k = 0; $k < $tc; $k++) { $tcv += mt_rand(1, 1000) <= $cvr * 10 * $ease ? 1 : 0; }
+                        $it->execute([$day, $name, $term, (int) round($tc * 100 / $ctr), $tc, (int) round($tc * $cpc * mt_rand(85, 115) / 100), $tcv]);
+                    }
+                }
+            }
+            $sum = array_sum(array_column($prods, 0));
+            foreach ($prods as $pn => [$w, $ease]) {
+                foreach (['広告' => [2400, 1.1, 28], '無料リスティング' => [3000, 0.5, 0]] as $kind => [$imp, $ctr, $cpc]) {
+                    $im = (int) round($imp * $w / $sum * $wk * $part * mt_rand(70, 130) / 100);
+                    $cl = (int) round($im * $ctr / 100 * mt_rand(70, 130) / 100);
+                    $cv = 0; for ($k = 0; $k < $cl; $k++) { $cv += mt_rand(1, 1000) <= 22 * $ease ? 1 : 0; }
+                    $ip->execute([$day, $kind, $pn, $im, $cl, (int) round($cl * $cpc * mt_rand(85, 115) / 100), $cv, $cv * 14000]);
+                }
+            }
+        }
+        $db->commit();
+        $db = null;
+        rename($path.'.new', $path);
+
+        $src = DataSource::create([
+            'name' => 'くらげ商事（広告・見本のデータ）', 'driver' => 'sqlite', 'database' => $path,
+            'allowed_tables' => ['ads_campaign_daily', 'ads_search_terms_daily', 'shopping_products_daily'],
+            'denied_columns' => [],
+            'note' => "架空の会社の通販の広告の数字です（すべて作りもの）。日付（date）は日本時間の YYYY-MM-DD。期間は date >= date({{from}}) AND date < date({{to}}) で区切る。cost_yen（広告費）は税抜、conv_value_yen（広告から来た注文の売上）は税込。比べるときは広告費を税込（cost_yen * 1.1）にそろえる。shopping_products_daily の kind は「広告」（ショッピング広告）と「無料リスティング」（広告費のかからない掲載）。今日の分は途中までの数字。",
+            'enabled' => true,
+        ]);
+        $mets = [
+            '広告費（税込）' => ['円', 'Google 広告の費用（cost_yen・税抜）に消費税を足したもの（cost_yen * 1.1）。受注金額（税込）と比べるときはこちら。日付（date）で数える。', 'SELECT ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込 FROM ads_campaign_daily'],
+            '広告からの売上（税込）' => ['円', '広告をクリックした人の注文の金額（conv_value_yen・税込）。成果はクリックした日に計上され、後から増える。', 'SELECT SUM(conv_value_yen) AS 広告からの売上 FROM ads_campaign_daily'],
+            '広告の費用対効果' => ['%', '広告からの売上（税込）÷ 広告費（税込）× 100。税込どうしで割る。', 'SELECT ROUND(100.0 * SUM(conv_value_yen) / (SUM(cost_yen) * 1.1), 0) AS 費用対効果 FROM ads_campaign_daily'],
+        ];
+        $mid = [];
+        foreach ($mets as $name => [$unit, $def, $sql]) {
+            $mid[$name] = Metric::create(['data_source_id' => $src->id, 'name' => $name, 'unit' => $unit, 'definition' => $def, 'date_column' => 'date', 'sql' => $sql, 'updated_by' => '見本'])->id;
+        }
+        $w = 'date >= date({{from}}) AND date < date({{to}})';
+        $list = [
+            ['広告費（税込）', 'number', "SELECT ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込 FROM ads_campaign_daily WHERE $w", ['広告費（税込）'], '選んだ期間の Google 広告の費用（税込）。'],
+            ['広告からの売上（税込）', 'number', "SELECT SUM(conv_value_yen) AS 広告からの売上_税込 FROM ads_campaign_daily WHERE $w", ['広告からの売上（税込）'], '広告をクリックした人の注文の金額。'],
+            ['日別の広告費（税込）と広告からの売上（税込）', 'line', "SELECT date AS 日, ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込, SUM(conv_value_yen) AS 広告からの売上_税込 FROM ads_campaign_daily WHERE $w GROUP BY date ORDER BY date", ['広告費（税込）', '広告からの売上（税込）'], '広告費と、そこから生まれた売上を、税込にそろえて日ごとに並べる。'],
+            ['キャンペーン別の広告の成果', 'table', "SELECT campaign AS キャンペーン, SUM(clicks) AS クリック, ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込, SUM(conversions) AS 注文, SUM(conv_value_yen) AS 売上_税込, ROUND(100.0 * SUM(conv_value_yen) / (SUM(cost_yen) * 1.1), 0) AS 費用対効果_pct FROM ads_campaign_daily WHERE $w GROUP BY campaign ORDER BY 広告費_税込 DESC", ['広告費（税込）', '広告からの売上（税込）', '広告の費用対効果'], 'どのキャンペーンにお金を使い、どれだけ売れたか。'],
+            ['広告費を使っているのに注文の無い検索語句', 'table', "SELECT search_term AS 検索語句, campaign AS キャンペーン, SUM(clicks) AS クリック, ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込, SUM(conversions) AS 注文 FROM ads_search_terms_daily WHERE $w GROUP BY search_term HAVING SUM(conversions) = 0 AND SUM(clicks) >= 5 ORDER BY 広告費_税込 DESC LIMIT 10", ['広告費（税込）'], '除外するキーワードの候補。'],
+            ['クリックの多い商品（ショッピング広告・無料リスティング）', 'table', "SELECT product AS 商品, SUM(CASE WHEN kind = '広告' THEN clicks ELSE 0 END) AS 広告のクリック, SUM(CASE WHEN kind = '無料リスティング' THEN clicks ELSE 0 END) AS 無料リスティングのクリック, ROUND(SUM(cost_yen) * 1.1) AS 広告費_税込, SUM(conversions) AS 注文 FROM shopping_products_daily WHERE $w GROUP BY product ORDER BY 広告のクリック + 無料リスティングのクリック DESC", ['広告費（税込）'], 'クリックは多いのに注文が無い商品を見つける。'],
+        ];
+        foreach ($list as $i => [$title, $chart, $sql, $ms, $desc]) {
+            $q = Question::create(['data_source_id' => $src->id, 'title' => $title, 'description' => $desc, 'sql' => $sql, 'chart' => $chart,
+                'metric_ids' => array_values(array_map(fn ($n) => $mid[$n], $ms)), 'status' => 'pending', 'created_by' => '見本（AIが下書き）',
+                'default_period' => 'last_30', 'on_dashboard' => true, 'dashboard_sort' => 200 + ($i + 1) * 10,
+                'schedule' => 'none', 'schedule_day' => 1, 'schedule_hour' => 8, 'recipients' => null]);
+            $q->runAndStore();
+            $q->forceFill(['status' => 'verified', 'verified_by' => '見本（人が確認）', 'verified_at' => now()])->saveQuietly();
+        }
     }
 
     private function demoUser(): void
