@@ -4,3 +4,9 @@
 /app/storage/*.key
 /app/database/*.sqlite
 /outputs/
+
+# 当社の運用のファイル（データの取り込み・配置・集計の作業）は公開しない。手元の同じ場所に置く（2026-12-11）
+/collectors/
+/scripts/
+/deploy/*
+!/deploy/build_kit.sh
